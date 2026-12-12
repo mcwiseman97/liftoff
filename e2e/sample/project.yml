@@ -1,0 +1,49 @@
+name: LiftoffSample
+options:
+  bundleIdPrefix: dev.liftoff.sample
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  LiftoffSample:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        SUFeedURL: https://sample.test/feed/appcast.xml
+        SUPublicEDKey: REPLACE_ME
+        SUEnableInstallerLauncherService: true
+    entitlements:
+      path: Sample.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.temporary-exception.mach-lookup.global-name:
+          - $(PRODUCT_BUNDLE_IDENTIFIER)-spks
+          - $(PRODUCT_BUNDLE_IDENTIFIER)-spki
+    dependencies:
+      - framework: Vendor/Sparkle.framework
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.liftoff.sample.app
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        FRAMEWORK_SEARCH_PATHS: $(PROJECT_DIR)/Vendor
+schemes:
+  LiftoffSample:
+    build:
+      targets:
+        LiftoffSample: all
+    archive:
+      config: Release

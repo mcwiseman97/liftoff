@@ -1,0 +1,11 @@
+# Changelog
+
+<!-- new versions go below this line -->
+
+## 1.0.0 — 2026-12-11
+- Set up any Mac app with npr (New Product Release): name it, pick its Alfred keywords, and choose how it's signed, updated, hosted, packaged, versioned, and saved.
+- Each product's keywords and release window show its app's own icon.
+- Each product's keyword opens its release window: check this Mac, version, notes, build, sign, notarize, publish, wait until it's live, and save the code.
+- Publish to your website (git), GitHub Releases, S3 or Cloudflare R2, or a folder, with or without Sparkle in-app updates.
+- Paid Apple Developer accounts (Developer ID and notarization) and free ones (ad hoc).
+- Pull back a broken release, export redacted diagnostics, and update Liftoff from its window.

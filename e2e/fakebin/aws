@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""A stand-in for the aws CLI (s3 cp / s3 ls only), for Liftoff's end-to-end tests. Buckets are folders under
+config.json's "s3_root", which a local web server serves."""
+import json, os, shutil, sys
+
+cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")))
+root = cfg["s3_root"]
+args = [a for a in sys.argv[1:]]
+meta = {}
+for flag in ("--profile", "--endpoint-url", "--region", "--content-type", "--cache-control"):
+    if flag in args:
+        i = args.index(flag); meta[flag] = args[i + 1]; del args[i:i + 2]
+args = [a for a in args if a != "--only-show-errors"]
+with open(os.path.join(root, "calls.log"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+
+def local(uri):
+    return os.path.join(root, uri[len("s3://"):])
+
+if args[:2] == ["s3", "ls"]:
+    bucket = args[2][len("s3://"):].split("/")[0]
+    if not os.path.isdir(os.path.join(root, bucket)):
+        print("An error occurred (NoSuchBucket) when calling the ListObjectsV2 operation", file=sys.stderr); sys.exit(1)
+    sys.exit(0)
+if args[:2] == ["s3", "cp"]:
+    src, dst = args[2], args[3]
+    if src.startswith("s3://"):
+        p = local(src)
+        if not os.path.exists(p):
+            print("fatal error: An error occurred (404) when calling the HeadObject operation: Not Found", file=sys.stderr); sys.exit(1)
+        if dst == "-":
+            sys.stdout.write(open(p).read()); sys.exit(0)
+        shutil.copy(p, dst); sys.exit(0)
+    p = local(dst)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    shutil.copy(src, p)
+    json.dump(meta, open(p + ".meta.json", "w"))
+    sys.exit(0)
+print("fake aws: unsupported %s" % sys.argv[1:], file=sys.stderr); sys.exit(2)

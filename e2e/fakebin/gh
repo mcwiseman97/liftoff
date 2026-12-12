@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""A stand-in for GitHub's gh, for Liftoff's end-to-end tests. Releases live in a folder that a local web server
+serves the way github.com serves release downloads (releases/download/<tag>/<file>, releases/latest/download/<file>).
+Configured by config.json beside it: {"gh_root": <served folder>}."""
+import json, os, shutil, sys, time
+
+cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")))
+args = sys.argv[1:]
+repo = ""
+if "--repo" in args:
+    i = args.index("--repo"); repo = args[i + 1]; del args[i:i + 2]
+root = os.path.join(cfg["gh_root"], repo)
+dbf = os.path.join(root, "db.json")
+db = json.load(open(dbf)) if os.path.exists(dbf) else {"releases": []}
+with open(os.path.join(cfg["gh_root"], "calls.log"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+
+def opt(name, default=None, flag=False):
+    if name in args:
+        i = args.index(name)
+        if flag:
+            del args[i]; return True
+        v = args[i + 1]; del args[i:i + 2]; return v
+    for a in list(args):
+        if a.startswith(name + "="):
+            args.remove(a); return a.split("=", 1)[1]
+    return default
+
+def find(tag):
+    return next((r for r in db["releases"] if r["tag"] == tag), None)
+
+def publish_dirs():
+    for sub in ("releases/download", "releases/latest"):
+        shutil.rmtree(os.path.join(root, sub), ignore_errors=True)
+    live = [r for r in db["releases"] if not r["draft"]]
+    for r in live:
+        d = os.path.join(root, "releases/download", r["tag"]); os.makedirs(d, exist_ok=True)
+        for f in r["files"]:
+            shutil.copy(os.path.join(root, "store", r["tag"], f), d)
+    if live:
+        r = max(live, key=lambda r: r["created"])
+        d = os.path.join(root, "releases/latest/download"); os.makedirs(d, exist_ok=True)
+        for f in r["files"]:
+            shutil.copy(os.path.join(root, "store", r["tag"], f), d)
+
+def save():
+    os.makedirs(root, exist_ok=True)
+    json.dump(db, open(dbf, "w"), indent=1)
+    publish_dirs()
+
+def add_files(r, files):
+    d = os.path.join(root, "store", r["tag"]); os.makedirs(d, exist_ok=True)
+    for f in files:
+        shutil.copy(f, d)
+        if os.path.basename(f) not in r["files"]:
+            r["files"].append(os.path.basename(f))
+
+cmd = args[:2]
+if cmd == ["auth", "status"]:
+    print("Logged in to github.com (fake)"); sys.exit(0)
+if cmd == ["repo", "view"]:
+    print(json.dumps({"visibility": "PUBLIC", "viewerPermission": "ADMIN"})); sys.exit(0)
+if cmd == ["release", "view"]:
+    opt("--json"); q = opt("-q")
+    tag = args[2] if len(args) > 2 else None
+    if tag:
+        r = find(tag)
+    else:
+        live = [x for x in db["releases"] if not x["draft"]]
+        r = max(live, key=lambda x: x["created"]) if live else None
+    if not r:
+        print("release not found", file=sys.stderr); sys.exit(1)
+    print(r["tag"] if q == ".tagName" else json.dumps({"isDraft": r["draft"], "tagName": r["tag"]})); sys.exit(0)
+if cmd == ["release", "create"]:
+    title = opt("--title"); notes = opt("--notes-file"); draft = opt("--draft", flag=True); opt("--verify-tag", flag=True)
+    tag = args[2]
+    if find(tag):
+        print("a release with the same tag name already exists", file=sys.stderr); sys.exit(1)
+    r = {"tag": tag, "title": title, "draft": bool(draft), "files": [], "created": time.time(),
+         "notes": open(notes).read() if notes else ""}
+    db["releases"].append(r); add_files(r, args[3:]); save(); print("https://github.com/%s/releases/tag/%s" % (repo, tag)); sys.exit(0)
+if cmd == ["release", "upload"]:
+    opt("--clobber", flag=True); r = find(args[2])
+    if not r:
+        print("release not found", file=sys.stderr); sys.exit(1)
+    add_files(r, args[3:]); save(); sys.exit(0)
+if cmd == ["release", "edit"]:
+    d = opt("--draft"); opt("--latest", flag=True); r = find(args[2])
+    if not r:
+        print("release not found", file=sys.stderr); sys.exit(1)
+    if d is not None:
+        r["draft"] = d == "true"
+    save(); sys.exit(0)
+if cmd == ["release", "download"]:
+    pattern = opt("--pattern"); dest = opt("--dir"); r = find(args[2])
+    src = os.path.join(root, "store", r["tag"], pattern) if r else ""
+    if not r or not os.path.exists(src):
+        print("no assets match the file pattern", file=sys.stderr); sys.exit(1)
+    shutil.copy(src, dest); sys.exit(0)
+print("fake gh: unsupported %s" % sys.argv[1:], file=sys.stderr); sys.exit(2)
