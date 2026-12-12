@@ -184,13 +184,21 @@ def run_checks(p, stop_at_first=False):
             else:
                 add(check("pubkey", "Public key in the app", True, "The app's SUPublicEDKey matches."))
             backed = flags(p).get("key_backup")
-            add(check("backup", "Key backup", backed,
-                      "If this Mac is lost without a copy of the update key, no copy of %s anywhere can ever update again. "
-                      "Export it once and keep it in a password manager or an encrypted drive (it's a secret: don't commit "
-                      "it or email it):\n\n    %s\n\nThen move the file somewhere safe and click I've Backed It Up. To use "
-                      "the key on another Mac, import it there with:\n\n    %s" % (p["app"], cmds["export"], cmds["import"]),
-                      [("Copy Command", "copy:" + cmds["export"]), ("I've Backed It Up", "ack_backup")],
-                      severity="warn"))
+            kf = os.path.expanduser(p["updates"]["key_file"]) if p["updates"]["key"] == "file" else ""
+            if kf:
+                add(check("backup", "Key backup", backed,
+                          "Your update key is the file %s. If it's lost without a copy, no copy of %s anywhere can ever "
+                          "update again. Keep a copy in a password manager or on an encrypted drive (it's a secret: don't "
+                          "commit it or email it), then click I've Backed It Up." % (short(kf), p["app"]),
+                          [("Show File", "reveal:" + kf), ("I've Backed It Up", "ack_backup")], severity="warn"))
+            else:
+                add(check("backup", "Key backup", backed,
+                          "If this Mac is lost without a copy of the update key, no copy of %s anywhere can ever update again. "
+                          "Export it once and keep it in a password manager or an encrypted drive (it's a secret: don't commit "
+                          "it or email it):\n\n    %s\n\nThen move the file somewhere safe and click I've Backed It Up. To use "
+                          "the key on another Mac, import it there with:\n\n    %s" % (p["app"], cmds["export"], cmds["import"]),
+                          [("Copy Command", "copy:" + cmds["export"]), ("I've Backed It Up", "ack_backup")],
+                          severity="warn"))
 
         ent = xcode.entitlements(p, s)
         if ent.get("com.apple.security.app-sandbox"):

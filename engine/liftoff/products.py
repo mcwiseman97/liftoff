@@ -15,9 +15,9 @@ SCHEMA = 1
 DEFAULTS = {
     "schema": SCHEMA,
     "id": "",
-    "name": "",                 # shown in Alfred, e.g. "Build Morrow"
-    "app": "",                  # the app's name, e.g. "Morrow"
-    "aliases": [],              # Alfred keywords that open this product, e.g. ["bm", "build morrow"]
+    "name": "",                 # shown in Alfred, e.g. "Build Driftwood"
+    "app": "",                  # the app's name, e.g. "Driftwood"
+    "aliases": [],              # Alfred keywords that open this product, e.g. ["bd", "build driftwood"]
     "project": {
         "dir": "",              # the project folder
         "file": "",             # X.xcodeproj or X.xcworkspace, relative to dir
@@ -83,11 +83,11 @@ DEFAULTS = {
         },
         "s3": {
             "bucket": "",
-            "prefix": "",       # folder in the bucket, e.g. apps/morrow
+            "prefix": "",       # folder in the bucket, e.g. apps/driftwood
             "endpoint": "",     # R2 and other S3-compatible storage: https://<account>.r2.cloudflarestorage.com
             "profile": "",      # aws CLI profile; empty = default
             "region": "",
-            "public_url": "",   # public URL of the prefix, e.g. https://downloads.example.com/apps/morrow
+            "public_url": "",   # public URL of the prefix, e.g. https://downloads.example.com/apps/driftwood
         },
         "folder": {
             "path": "",         # any folder: a synced drive, a mounted server

@@ -177,7 +177,7 @@ def build_info(products_list, old=None):
         "category": "Productivity", "disabled": False, "webaddress": "https://github.com/mcwiseman97/liftoff",
         "description": "Build, sign, notarize, and publish your Mac apps' updates",
         "readme": ("Type npr (New Product Release) to set up an app. You name it and choose its keywords, like "
-                   "\"Build Morrow\" with bm, and make every choice your own: Apple account, signing, Sparkle updates, "
+                   "\"Build Driftwood\" with bd, and make every choice your own: Apple account, signing, Sparkle updates, "
                    "where releases go (your website, GitHub Releases, S3/R2, a folder), disk image, versions, notes, "
                    "and git.\n\nThen its keyword opens its release window: it checks this Mac, asks the version and notes, "
                    "builds, signs, notarizes, publishes, waits until it's live, and saves the code. Long steps keep going "

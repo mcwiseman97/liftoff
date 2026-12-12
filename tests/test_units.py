@@ -12,7 +12,7 @@ TMP = tempfile.mkdtemp(prefix="liftoff-unit-")
 os.environ["LIFTOFF_HOME"] = os.path.join(TMP, "home")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine"))
 
-from liftoff import products, versions, changelog, sparkle as sp, render, workflow, util, hosts, checks, icons  # noqa: E402
+from liftoff import products, versions, changelog, sparkle as sp, render, workflow, util, hosts, checks, icons, flow  # noqa: E402
 
 
 def product(**over):
@@ -205,6 +205,15 @@ def png(path, width):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + width.to_bytes(4, "big") + width.to_bytes(4, "big"))
+
+
+class Header(unittest.TestCase):
+    def test_job_screens_keep_the_last_release(self):
+        p = product(id="hdr")
+        self.assertEqual(flow.screen(p, None, title="x")["sub"], "No release yet")
+        flow.screen(p, {"l_ver": "1.2.0", "l_build": "13"}, title="x")
+        self.assertEqual(flow.screen(p, None, title="Building")["sub"], "Last release 1.2.0 (build 13)")
+        self.assertEqual(flow.screen(p, {"l_ver": "", "l_build": ""}, title="x")["sub"], "No release yet")
 
 
 class Icons(unittest.TestCase):

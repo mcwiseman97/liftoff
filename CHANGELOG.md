@@ -2,6 +2,10 @@
 
 <!-- new versions go below this line -->
 
+## Unreleased
+- While a build or publish runs, the window's header keeps showing the last release instead of "No release yet".
+- When the update key is a file, the backup reminder asks you to keep a copy of that file (with Show File) instead of showing Keychain commands.
+
 ## 1.0.0 — 2026-12-11
 - Set up any Mac app with npr (New Product Release): name it, pick its Alfred keywords, and choose how it's signed, updated, hosted, packaged, versioned, and saved.
 - Each product's keywords and release window show its app's own icon.

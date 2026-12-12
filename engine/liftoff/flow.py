@@ -50,10 +50,14 @@ def all_done(p, metas=None):
 
 def screen(p, sit=None, buttons=None, **kw):
     """Builds a screen and remembers what its buttons mean."""
+    known = [] if sit else state.known_release(p)   # no situation (a running job): the last one seen
     sit = sit or {}
     sub = "No release yet"
     if sit.get("l_ver"):
         sub = "Last release %s (build %s)" % (sit["l_ver"], sit["l_build"])
+        state.set_known_release(p, sit["l_ver"], sit["l_build"])
+    elif known:
+        sub = "Last release %s (build %s)" % tuple(known)
     m = sit.get("staged")
     if m and not m.get("published_at") and sit.get("case") == "staged":
         sub = "%s %s (build %s) is built, not published" % (p["app"], m["version"], m["build"])

@@ -76,6 +76,16 @@ def discard_staged(p, build):
     shutil.rmtree(staged_dir(p, build), ignore_errors=True)
 
 
+def known_release(p):
+    """[version, build] of the last release a full check saw, for screens drawn without one (a running job)."""
+    return load(_f(p, "known.json")).get("last") or []
+
+
+def set_known_release(p, version, build):
+    if known_release(p) != [version, str(build)]:
+        save(_f(p, "known.json"), {"last": [version, str(build)]})
+
+
 def releases(p):
     return load(_f(p, "releases.json"), [])
 

@@ -33,9 +33,12 @@ sys.path.insert(0, ENGINE)
 ap = argparse.ArgumentParser()
 ap.add_argument("--keep", action="store_true", help="keep the temporary folder")
 ap.add_argument("--only", default="folder,site,github,s3,failures,settings,command")
-ap.add_argument("--sparkle", default=os.path.expanduser("~/Developer/Morrow/Vendor/Sparkle.framework"))
+ap.add_argument("--sparkle", default=os.environ.get("LIFTOFF_SPARKLE", ""),
+                help="a Sparkle.framework to embed in the sample app (or set LIFTOFF_SPARKLE)")
 ap.add_argument("--root", default="")
 opts = ap.parse_args()
+if not os.path.isdir(os.path.join(opts.sparkle, "Versions")):
+    ap.error("give --sparkle /path/to/Sparkle.framework (or set LIFTOFF_SPARKLE)")
 
 ROOT = opts.root or tempfile.mkdtemp(prefix="liftoff-e2e-")
 os.makedirs(ROOT, exist_ok=True)

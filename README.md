@@ -2,7 +2,11 @@
 
 Build, sign, notarize, and publish updates of your Mac apps from Alfred, the way **you** like to do it.
 
-Type `npr` (New Product Release) to set up an app. You give it a name and keywords, like "Build Morrow" opened with `bm`, and answer one question per screen. Make as many products as you have apps; each one keeps its own choices. Each product's keywords and window show its app's own icon (from the project's AppIcon asset catalog or Icon Composer file, then from each build).
+<p align="center"><img src="docs/images/release-notarizing.png" width="760" alt="Liftoff's release window building Driftwood 1.3.0: the steps on the left, and the log while Apple notarizes the disk image"></p>
+
+<p align="center"><sub>The screenshots show Driftwood, a made-up app, released by a made-up developer.</sub></p>
+
+Type `npr` (New Product Release) to set up an app. You give it a name and keywords, like "Build Driftwood" opened with `bd`, and answer one question per screen. Make as many products as you have apps; each one keeps its own choices. Each product's keywords and window show its app's own icon (from the project's AppIcon asset catalog or Icon Composer file, then from each build).
 
 After that, the product's keyword opens its release window:
 
@@ -13,6 +17,25 @@ After that, the product's keyword opens its release window:
 5. **Publish** to your website, GitHub Releases, S3/R2, or a folder. Liftoff asks first, unless you told it not to.
 6. **Live.** Liftoff waits until the public URLs actually serve the appcast *and* every file at its right size.
 7. **Save code.** Commit, tag, and push, or less, as you choose.
+
+<table>
+<tr>
+<td><img src="docs/images/release-version.png" alt="Version: pick fix, feature, or big change; 1.2.0 becomes 1.3.0, build 14"></td>
+<td><img src="docs/images/release-notes.png" alt="Release notes drafted by Claude from the changes since 1.2.0"></td>
+</tr>
+<tr>
+<td align="center"><b>Version.</b> Fix, feature, or big change, filled in from the last release.</td>
+<td align="center"><b>Release notes.</b> Claude's draft, ready to edit.</td>
+</tr>
+<tr>
+<td><img src="docs/images/release-publish.png" alt="Publish Driftwood 1.3.0? The zip and disk image, signed with Developer ID, notarized, and stapled"></td>
+<td><img src="docs/images/release-live.png" alt="Driftwood 1.3.0 is live on GitHub Releases, with its download links and the v1.3.0 tag"></td>
+</tr>
+<tr>
+<td align="center"><b>Publish.</b> What's built, how it's signed, and where it goes.</td>
+<td align="center"><b>Live.</b> Checked at the public URLs, with the code tagged.</td>
+</tr>
+</table>
 
 Long steps keep going if you close the window. If something fails, fix it and open the window again: Liftoff works out where things stand from the project, the host, and git, and picks up from there.
 
@@ -38,10 +61,29 @@ Liftoff updates itself: when a new version is out, the window's header shows a b
 
 Every answer is a setting you can change later (the product window's Settings button) or edit by hand (see [Settings file](#settings-file)).
 
+<table>
+<tr>
+<td><img src="docs/images/setup-name.png" alt="Name and keywords: Build Driftwood, opened with bd or build driftwood"></td>
+<td><img src="docs/images/setup-signing.png" alt="Signing: Xcode's Developer ID export or Liftoff signs it, with the Team ID and notarization login"></td>
+</tr>
+<tr>
+<td align="center"><b>Name and keywords.</b> Read from the project; the window takes the app's icon.</td>
+<td align="center"><b>Signing.</b> Xcode's export, or Liftoff signs it with your certificate.</td>
+</tr>
+<tr>
+<td><img src="docs/images/setup-hosting.png" alt="Where do releases go: your website, GitHub Releases, S3 or Cloudflare R2, a folder, or nowhere"></td>
+<td><img src="docs/images/setup-review.png" alt="Review: every choice for Build Driftwood before it's created"></td>
+</tr>
+<tr>
+<td align="center"><b>Hosting.</b> Your website, GitHub Releases, S3/R2, or a folder.</td>
+<td align="center"><b>Review.</b> Every choice at a glance before you create it.</td>
+</tr>
+</table>
+
 | Screen | Your choices |
 | --- | --- |
 | Project | The folder with your Xcode project. Liftoff finds the project or workspace and the scheme, and asks if there's more than one. |
-| Name and keywords | What Alfred shows ("Build Morrow") and any number of keywords (`bm, build morrow`). Liftoff refuses a keyword another installed workflow already uses. |
+| Name and keywords | What Alfred shows ("Build Driftwood") and any number of keywords (`bd, build driftwood`). Liftoff refuses a keyword another installed workflow already uses. |
 | Apple account | **Paid**: Developer ID and notarization, so people open the app with no warning. **No paid account**: signed ad hoc and not notarized, so people approve it once in System Settings › Privacy & Security; Sparkle updates still work. **Mac App Store**: Liftoff explains how to release it with Xcode instead. |
 | Signing (paid) | **Xcode's Developer ID export** (uses your account in Xcode; needed for provisioning profiles), or **Liftoff signs it** with your certificate, every nested piece inside out. Plus your Team ID and the name of your notarization login. |
 | Updates | In-app updates with Sparkle (notes in the update window, as a linked page, or none), or **downloads only**. |
@@ -162,7 +204,7 @@ python3 -m unittest discover tests
 ```
 
 ```bash
-python3 e2e/run_e2e.py
+python3 e2e/run_e2e.py --sparkle /path/to/Sparkle.framework
 ```
 
 ```bash
