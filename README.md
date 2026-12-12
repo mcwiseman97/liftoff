@@ -2,7 +2,7 @@
 
 Build, sign, notarize, and publish updates of your Mac apps from Alfred, the way **you** like to do it.
 
-<p align="center"><img src="docs/images/release-notarizing.png" width="760" alt="Liftoff's release window building Driftwood 1.3.0: the steps on the left, and the log while Apple notarizes the disk image"></p>
+<p align="center"><img src="docs/images/release-notarizing.png" width="760" alt="Liftoff's release window building Driftwood 1.4.1: the steps on the left, and the log while Apple notarizes the disk image"></p>
 
 <p align="center"><sub>The screenshots show Driftwood, a made-up app, released by a made-up developer.</sub></p>
 
@@ -20,16 +20,16 @@ After that, the product's keyword opens its release window:
 
 <table>
 <tr>
-<td><img src="docs/images/release-version.png" alt="Version: pick fix, feature, or big change; 1.2.0 becomes 1.3.0, build 14"></td>
-<td><img src="docs/images/release-notes.png" alt="Release notes drafted by Claude from the changes since 1.2.0"></td>
+<td><img src="docs/images/release-version.png" alt="Version: pick fix, feature, or big change; 1.3.0 becomes 1.4.0, build 15"></td>
+<td><img src="docs/images/release-notes.png" alt="Release notes drafted by Claude from the changes since 1.3.0"></td>
 </tr>
 <tr>
 <td align="center"><b>Version.</b> Fix, feature, or big change, filled in from the last release.</td>
 <td align="center"><b>Release notes.</b> Claude's draft, ready to edit.</td>
 </tr>
 <tr>
-<td><img src="docs/images/release-publish.png" alt="Publish Driftwood 1.3.0? The zip and disk image, signed with Developer ID, notarized, and stapled"></td>
-<td><img src="docs/images/release-live.png" alt="Driftwood 1.3.0 is live on GitHub Releases, with its download links and the v1.3.0 tag"></td>
+<td><img src="docs/images/release-publish.png" alt="Publish Driftwood 1.4.0? The zip and disk image, signed with Developer ID, notarized, and stapled"></td>
+<td><img src="docs/images/release-live.png" alt="Driftwood 1.4.0 is live on GitHub Releases, with its download links and the v1.4.0 tag"></td>
 </tr>
 <tr>
 <td align="center"><b>Publish.</b> What's built, how it's signed, and where it goes.</td>
