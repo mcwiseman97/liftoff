@@ -2,7 +2,7 @@
 
 <!-- new versions go below this line -->
 
-## Unreleased
+## 1.1.0 — 2026-12-12
 - Publish to GitLab Releases (GitLab.com or your own GitLab, with glab) and to Codeberg, Forgejo, or Gitea Releases (with tea), with or without Sparkle in-app updates.
 - While a build or publish runs, the window's header keeps showing the last release instead of "No release yet".
 - When the update key is a file, the backup reminder asks you to keep a copy of that file (with Show File) instead of showing Keychain commands.
