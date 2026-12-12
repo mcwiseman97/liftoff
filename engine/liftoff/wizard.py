@@ -140,7 +140,8 @@ def summary(d, step):
     if step == "key":
         return ("Keychain: " + p["updates"]["key_account"]) if p["updates"]["key"] == "keychain" else "File: " + short(p["updates"]["key_file"])
     if step == "host":
-        return {"git-site": "Website (git)", "github": "GitHub Releases", "s3": "S3 / R2", "folder": "A folder",
+        return {"git-site": "Website (git)", "github": "GitHub Releases", "gitlab": "GitLab Releases",
+                "forgejo": "Codeberg/Forgejo/Gitea Releases", "s3": "S3 / R2", "folder": "A folder",
                 "none": "Build only"}.get(p["host"]["kind"], "")
     if step == "host2":
         return hosts.make(p).describe()
@@ -291,6 +292,16 @@ def screen_key(d):
                 buttons=nav(d))
 
 
+def forge_guess(d):
+    """(server, repo) for the GitLab or Forgejo screen: the project's remote when it can be that host, else the default."""
+    p = d["p"]
+    host = hosts.make(p)
+    rs, rp = d["detected"].get("remote") or ("", "")
+    if not rs or hosts.host_name(rs).lower() in host.others:
+        return host.default_server, ""
+    return rs, rp
+
+
 def screen_host(d):
     k = d["p"]["host"]["kind"]
     what = "The zip, disk image, and appcast are" if products.sparkle(d["p"]) else "The disk image and zip are"
@@ -300,6 +311,10 @@ def screen_host(d):
                                 "GitHub Pages, Netlify, Vercel, Cloudflare Pages deploy it.", "git-site", k),
                          choice("GitHub Releases", "Each version is a release on the app's repo; no website needed. "
                                 "In-app updates need the repo to be public.", "github", k),
+                         choice("GitLab Releases", "The same on GitLab.com or your own GitLab, with the glab tool.",
+                                "gitlab", k),
+                         choice("Codeberg, Forgejo, or Gitea Releases", "The same on Codeberg or your own Forgejo or "
+                                "Gitea, with the tea tool.", "forgejo", k),
                          choice("S3 or Cloudflare R2", "Uploaded with the aws command-line tool to your bucket.", "s3", k),
                          choice("A folder", "Copied into any folder: a synced drive, a mounted server.", "folder", k),
                          choice("Nowhere: just build it", "Liftoff builds, signs, and packages; you share the files.", "none", k)],
@@ -339,6 +354,23 @@ def screen_host2(d):
                     fields=[{"label": "Repo", "value": g["repo"], "placeholder": d["detected"].get("github") or "owner/name"},
                             {"label": "Appcast folder", "value": g["appcast_dir"], "placeholder": "docs"},
                             {"label": "Appcast address", "value": g["feed_url"], "placeholder": "https://owner.github.io/name/appcast.xml"},
+                            {"label": "Release title", "value": g["title"], "placeholder": "{app} {version}"}],
+                    buttons=nav(d))
+    if k in ("gitlab", "forgejo"):
+        g = h[k]
+        host = hosts.make(p)
+        server, repo = forge_guess(d)
+        latest = ("/-/releases/permalink/latest/downloads/appcast.xml" if k == "gitlab"
+                  else "/releases/download/latest/appcast.xml")
+        body = ("Each release goes to this %s, tagged like your git setting (%s), with the disk image and zip attached "
+                "for people to download." % ("project" if k == "gitlab" else "repo", p["git"]["tag"]))
+        if products.sparkle(p):
+            body += " The appcast is a file in each release; the app reads …%s, the newest release's." % latest
+        return base(d, icon="globe", title=host.label if k == "gitlab" else "Codeberg, Forgejo, or Gitea Releases",
+                    body=body,
+                    fields=[{"label": "Server", "value": g["server"], "placeholder": server},
+                            {"label": "Project" if k == "gitlab" else "Repo", "value": g["repo"],
+                             "placeholder": repo or ("group/name" if k == "gitlab" else "owner/name")},
                             {"label": "Release title", "value": g["title"], "placeholder": "{app} {version}"}],
                     buttons=nav(d))
     if k == "s3":
@@ -429,8 +461,9 @@ def screen_git(d):
     g = d["p"]["git"]
     cur = "none" if g["after"] == "none" else "%s-%s" % (g["after"], g["files"])
     body = "After a release is live, what should happen to the code?"
-    if d["p"]["host"]["kind"] == "github":
-        body += " With GitHub Releases, the commit and tag are pushed before the release is made, so the release points at it."
+    if hosts.make(d["p"]).tags_release:
+        body += (" With %s, the commit and tag are pushed before the release is made, so the release points at it."
+                 % hosts.make(d["p"]).label)
     return base(d, icon="arrow.triangle.branch", title="After release", body=body,
                 choices=[choice(t, s, v, cur) for v, t, s in GIT_CHOICES],
                 fields=[{"label": "Tag", "value": g["tag"], "placeholder": "v{version}"},
@@ -780,6 +813,23 @@ def apply_fields(d, fields, strict=True):
                 raise Fail("Repo", "The project has no GitHub remote. Type the repo as owner/name.")
             if strict and g["appcast"] == "repo" and not g["feed_url"].startswith("https://"):
                 raise Fail("Appcast address", "With the appcast in the repo, type its public https address.")
+        elif k in ("gitlab", "forgejo"):
+            g = p["host"][k]
+            server, repo = forge_guess(d)
+            g["server"], g["repo"], g["title"] = (_f(fields, 0).rstrip("/") or server, _f(fields, 1).strip("/"),
+                                                  _f(fields, 2) or "{app} {version}")
+            if not g["repo"] and hosts.host_name(g["server"]) == hosts.host_name(server):
+                g["repo"] = repo
+            if strict:
+                if g["server"] and not re.fullmatch(r"https?://[\w.-]+(:\d+)?(/[\w.~-]+)*", g["server"]):
+                    raise Fail("Server", "Type the server's address, like %s." % hosts.make(p).default_server)
+                if products.sparkle(p) and g["server"].startswith("http://"):
+                    raise Fail("Server", "In-app updates need an https:// address (Sparkle requires https).")
+                if g["repo"] and not re.fullmatch(r"[\w.-]+(/[\w.-]+)+" if k == "gitlab" else r"[\w.-]+/[\w.-]+", g["repo"]):
+                    raise Fail("Repo", "Type the project as group/name." if k == "gitlab" else "Type the repo as owner/name.")
+                if not g["repo"]:
+                    raise Fail("Repo", "The project's git remote isn't on that server. Type the %s."
+                               % ("project as group/name" if k == "gitlab" else "repo as owner/name"))
         elif k == "s3":
             s = p["host"]["s3"]
             s["bucket"], s["prefix"], s["public_url"], s["endpoint"], s["profile"] = [_f(fields, i) for i in range(5)]
@@ -880,7 +930,8 @@ def after_project(d, show_after=True):
     app = s.get("PRODUCT_NAME") or os.path.splitext(os.path.basename(p["project"]["file"]))[0]
     det.update(team=s.get("DEVELOPMENT_TEAM", ""), sparkle=xcode.uses_sparkle(tmp), pubkey=info.get("SUPublicEDKey", ""),
                feed=info.get("SUFeedURL", ""), bundle=s.get("PRODUCT_BUNDLE_IDENTIFIER", ""),
-               github=hosts.github_repo_of(expand(p["project"]["dir"])), version=info.get("CFBundleShortVersionString"))
+               github=hosts.github_repo_of(expand(p["project"]["dir"])), version=info.get("CFBundleShortVersionString"),
+               remote=hosts.remote_of(expand(p["project"]["dir"]), p["git"]["remote"]))
     if d["mode"] == "new":
         p["app"] = p["app"] or app
         p["name"] = p["name"] or "Build %s" % app

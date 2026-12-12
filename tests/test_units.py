@@ -325,6 +325,37 @@ class GitHubURLs(unittest.TestCase):
         self.assertEqual(h.file_url("T-1.0.zip", "1.0"), "https://github.com/o/r/releases/download/v1.0/T-1.0.zip")
 
 
+class ForgeHosts(unittest.TestCase):
+    def test_remote_parsing(self):
+        for url, want in [("git@gitlab.com:group/sub/app.git", ("https://gitlab.com", "group/sub/app")),
+                          ("https://codeberg.org/me/app.git", ("https://codeberg.org", "me/app")),
+                          ("https://git.example.com:8443/me/app/", ("https://git.example.com:8443", "me/app")),
+                          ("ssh://git@git.example.com:2222/me/app.git", ("https://git.example.com", "me/app")),
+                          ("/Users/me/remote.git", ("", "")), ("", ("", ""))]:
+            self.assertEqual(hosts.parse_remote(url), want, url)
+
+    def test_gitlab_urls(self):
+        h = hosts.make(product(host={"kind": "gitlab", "gitlab": {"server": "https://gitlab.com", "repo": "g/sub/r"}}))
+        self.assertEqual(h.feed_url(), "https://gitlab.com/g/sub/r/-/releases/permalink/latest/downloads/appcast.xml")
+        self.assertEqual(h.file_url("T 1.0.zip", "1.0"), "https://gitlab.com/g/sub/r/-/releases/v1.0/downloads/T%201.0.zip")
+        self.assertEqual(h.describe(), "GitLab Releases (g/sub/r)")
+        self.assertTrue(h.tags_release)
+
+    def test_forgejo_urls(self):
+        h = hosts.make(product(host={"kind": "forgejo", "forgejo": {"server": "https://codeberg.org/", "repo": "o/r"}}))
+        self.assertEqual(h.latest_url(), "https://codeberg.org/o/r/releases/download/latest/latest.json")
+        self.assertEqual(h.file_url("T-1.0.zip", "1.0"), "https://codeberg.org/o/r/releases/download/v1.0/T-1.0.zip")
+        self.assertEqual(h.describe(), "Codeberg Releases (o/r)")
+        h = hosts.make(product(host={"kind": "forgejo", "forgejo": {"server": "https://git.example.com", "repo": "o/r"}}))
+        self.assertEqual(h.describe(), "Forgejo/Gitea Releases (git.example.com/o/r)")
+
+    def test_code_hosts_push_before_the_release(self):
+        for kind in ("github", "gitlab", "forgejo"):
+            steps = [k for k, _ in flow.steps_for(product(host={"kind": kind}))]
+            self.assertNotIn("save", steps, kind)
+        self.assertIn("save", [k for k, _ in flow.steps_for(product(host={"kind": "s3"}))])
+
+
 def tearDownModule():
     shutil.rmtree(TMP, ignore_errors=True)
 

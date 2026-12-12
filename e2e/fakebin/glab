@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""A stand-in for GitLab's glab, for Liftoff's end-to-end tests. Releases live in a folder that a local web server
+serves the way GitLab serves release files (<project>/-/releases/<tag>/downloads/<file> and
+<project>/-/releases/permalink/latest/downloads/<file>). GitLab has no drafts: a release is public once made.
+Configured by config.json beside it: {"gl_root": <served folder>}."""
+import json, os, re, shutil, sys, time
+
+cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")))
+args = sys.argv[1:]
+with open(os.path.join(cfg["gl_root"], "calls.log"), "a") as f:
+    f.write(" ".join(args) + "\n")
+
+def opt(*names, flag=False):
+    for name in names:
+        if name in args:
+            i = args.index(name)
+            if flag:
+                del args[i]; return True
+            v = args[i + 1]; del args[i:i + 2]; return v
+    return None
+
+project = re.sub(r"^https?://[^/]+/", "", opt("-R", "--repo") or "").strip("/")
+root = os.path.join(cfg["gl_root"], project)
+dbf = os.path.join(root, "db.json")
+db = json.load(open(dbf)) if os.path.exists(dbf) else {"releases": []}
+
+def find(tag):
+    return next((r for r in db["releases"] if r["tag"] == tag), None)
+
+def latest():
+    return max(db["releases"], key=lambda r: r["created"]) if db["releases"] else None
+
+def as_json(r):
+    return {"tag_name": r["tag"], "name": r["title"], "description": r["notes"],
+            "assets": {"links": [{"name": n, "direct_asset_url": "https://gitlab.com/%s/-/releases/%s/downloads/%s"
+                                  % (project, r["tag"], n)} for n in r["files"]]}}
+
+def save():
+    os.makedirs(root, exist_ok=True)
+    json.dump(db, open(dbf, "w"), indent=1)
+    shutil.rmtree(os.path.join(root, "-"), ignore_errors=True)
+    for r in db["releases"]:
+        d = os.path.join(root, "-", "releases", r["tag"], "downloads"); os.makedirs(d, exist_ok=True)
+        for f in r["files"]:
+            shutil.copy(os.path.join(root, "store", r["tag"], f), d)
+    r = latest()
+    if r:
+        d = os.path.join(root, "-", "releases", "permalink", "latest", "downloads"); os.makedirs(d, exist_ok=True)
+        for f in r["files"]:
+            shutil.copy(os.path.join(root, "store", r["tag"], f), d)
+
+def add_files(r, files):
+    d = os.path.join(root, "store", r["tag"]); os.makedirs(d, exist_ok=True)
+    for f in files:
+        name = os.path.basename(f)
+        if name in r["files"]:
+            print("409 Conflict: link with the name %s already exists" % name, file=sys.stderr); sys.exit(1)
+        shutil.copy(f, d); r["files"].append(name)
+
+def missing(what="release"):
+    print("404 Not Found: %s" % what, file=sys.stderr); sys.exit(1)
+
+cmd = args[:2]
+if cmd == ["auth", "status"]:
+    opt("--hostname"); print("Logged in to gitlab.com (fake)"); sys.exit(0)
+if cmd == ["repo", "view"]:
+    print(json.dumps({"path_with_namespace": args[2] if len(args) > 2 else project, "visibility": "public",
+                      "permissions": {"project_access": {"access_level": 40}, "group_access": None}})); sys.exit(0)
+if cmd == ["release", "view"]:
+    opt("-F", "--output")
+    r = find(args[2]) if len(args) > 2 else latest()
+    if not r:
+        missing()
+    print(json.dumps(as_json(r))); sys.exit(0)
+if cmd == ["release", "create"]:
+    title = opt("--name", "-n"); notes = opt("--notes-file", "-F"); opt("--no-update", flag=True)
+    tag = args[2]
+    if find(tag):
+        print("release already exists", file=sys.stderr); sys.exit(1)
+    r = {"tag": tag, "title": title, "files": [], "created": time.time(), "notes": open(notes).read() if notes else ""}
+    add_files(r, args[3:]); db["releases"].append(r); save(); sys.exit(0)   # files first, then the release
+if cmd == ["release", "upload"]:
+    r = find(args[2]) or missing()
+    add_files(r, args[3:]); save(); sys.exit(0)
+if cmd == ["release", "download"]:
+    name = opt("--asset-name", "-n"); dest = opt("--dir", "-D") or "."
+    r = (find(args[2]) if len(args) > 2 else latest()) or missing()
+    src = os.path.join(root, "store", r["tag"], name)
+    if not os.path.exists(src):
+        missing("asset")
+    shutil.copy(src, dest); sys.exit(0)
+if cmd == ["release", "delete"]:
+    opt("--yes", "-y", flag=True)
+    r = find(args[2]) or missing()
+    db["releases"].remove(r); save(); sys.exit(0)
+print("fake glab: unsupported %s" % sys.argv[1:], file=sys.stderr); sys.exit(2)

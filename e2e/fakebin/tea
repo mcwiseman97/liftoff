@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""A stand-in for Gitea's tea (Codeberg, Forgejo, Gitea), for Liftoff's end-to-end tests. Releases live in a folder
+that a local web server serves the way Forgejo serves release files (<repo>/releases/download/<tag>/<file>, and
+releases/download/latest/<file> for the newest published release). Like the real tea, flags go before arguments.
+Configured by config.json beside it: {"cb_root": <served folder>}."""
+import json, os, shutil, sys, time
+
+cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")))
+args = sys.argv[1:]
+with open(os.path.join(cfg["cb_root"], "calls.log"), "a") as f:
+    f.write(" ".join(args) + "\n")
+SERVER = "https://codeberg.org"
+
+def take(name, flag=False, many=False):
+    """A flag's value; only flags before the first argument count, as in tea."""
+    vals = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if not a.startswith("-"):
+            i += 1; continue
+        if a == name:
+            if flag:
+                del args[i]; return True
+            vals.append(args[i + 1]); del args[i:i + 2]; continue
+        i += 1
+    return vals if many else (vals[0] if vals else None)
+
+def words(n):
+    """The first n words that aren't flags or their values (the command, then its arguments)."""
+    return [a for a in args if not a.startswith("-")][:n]
+
+login = take("--login"); repo = take("--repo") or ""
+root = os.path.join(cfg["cb_root"], repo)
+dbf = os.path.join(root, "db.json")
+db = json.load(open(dbf)) if os.path.exists(dbf) else {"releases": []}
+
+def find(tag):
+    return next((r for r in db["releases"] if r["tag"] == tag), None)
+
+def latest():
+    live = [r for r in db["releases"] if not r["draft"]]
+    return max(live, key=lambda r: r["published"]) if live else None
+
+def as_json(r):
+    return {"id": abs(hash(r["tag"])) % 10000, "tag_name": r["tag"], "name": r["title"], "draft": r["draft"],
+            "assets": [{"name": n, "browser_download_url": "%s/%s/releases/download/%s/%s" % (SERVER, repo, r["tag"], n)}
+                       for n in r["files"]]}
+
+def save():
+    os.makedirs(root, exist_ok=True)
+    json.dump(db, open(dbf, "w"), indent=1)
+    shutil.rmtree(os.path.join(root, "releases"), ignore_errors=True)
+    for r in db["releases"]:
+        if r["draft"]:
+            continue
+        d = os.path.join(root, "releases", "download", r["tag"]); os.makedirs(d, exist_ok=True)
+        for f in r["files"]:
+            shutil.copy(os.path.join(root, "store", r["tag"], f), d)
+    r = latest()
+    if r:
+        d = os.path.join(root, "releases", "download", "latest"); os.makedirs(d, exist_ok=True)
+        for f in r["files"]:
+            shutil.copy(os.path.join(root, "store", r["tag"], f), d)
+
+def add_files(r, files):
+    d = os.path.join(root, "store", r["tag"]); os.makedirs(d, exist_ok=True)
+    for f in files:
+        shutil.copy(f, d)
+        if os.path.basename(f) not in r["files"]:
+            r["files"].append(os.path.basename(f))
+
+def not_found():
+    print(json.dumps({"errors": None, "message": "The target couldn't be found.", "url": SERVER + "/api/swagger"}))
+    sys.exit(1)
+
+if args[:2] == ["logins", "list"]:
+    print(json.dumps([{"name": "codeberg.org", "url": SERVER, "ssh_host": "codeberg.org", "user": "sample",
+                       "default": "true"}])); sys.exit(0)
+if args[:1] == ["api"]:
+    if "--help" in args:
+        print("tea api - Make an authenticated API request"); sys.exit(0)
+    out = take("--output"); endpoint = words(2)[1]
+    owner_repo = "repos/{owner}/{repo}"
+    if endpoint.startswith(SERVER + "/"):
+        tag, name = endpoint.rstrip("/").split("/")[-2:]
+        src = os.path.join(root, "store", tag, name)
+        if not os.path.exists(src):
+            not_found()
+        shutil.copy(src, out) if out else sys.stdout.write(open(src).read()); sys.exit(0)
+    if endpoint == owner_repo:
+        print(json.dumps({"id": 1, "full_name": repo, "private": False, "internal": False,
+                          "permissions": {"admin": True, "push": True, "pull": True}})); sys.exit(0)
+    if endpoint.startswith(owner_repo + "/releases?"):
+        print(json.dumps([as_json(r) for r in sorted(db["releases"], key=lambda r: -r["created"])])); sys.exit(0)
+    if endpoint == owner_repo + "/releases/latest":
+        r = latest()
+        if not r:
+            not_found()
+        print(json.dumps(as_json(r))); sys.exit(0)
+    print("fake tea api: unsupported %s" % endpoint, file=sys.stderr); sys.exit(2)
+if args[:2] == ["releases", "create"]:
+    tag = take("--tag"); title = take("--title"); notes = take("--note-file"); draft = take("--draft", flag=True)
+    assets = take("--asset", many=True)
+    if find(tag):
+        print("Release is has no Tag: release with the same tag already exists", file=sys.stderr); sys.exit(1)
+    r = {"tag": tag, "title": title, "draft": bool(draft), "files": [], "created": time.time(), "published": time.time(),
+         "notes": open(notes).read() if notes else ""}
+    db["releases"].append(r); save()
+    add_files(r, assets); save(); sys.exit(0)
+if args[:3] == ["releases", "assets", "create"]:
+    tag, *files = [a for a in args[3:] if not a.startswith("-")]
+    r = find(tag)
+    if not r:
+        not_found()
+    add_files(r, files); save(); sys.exit(0)
+if args[:2] == ["releases", "edit"]:
+    d = take("--draft"); tag = words(3)[2]
+    r = find(tag)
+    if not r:
+        not_found()
+    if d is not None:
+        r["draft"] = d.lower().startswith("t")
+        if not r["draft"]:
+            r["published"] = time.time()
+    save(); sys.exit(0)
+print("fake tea: unsupported %s" % sys.argv[1:], file=sys.stderr); sys.exit(2)

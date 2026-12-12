@@ -2,7 +2,7 @@
 
 build:    before-build hook → archive → sign (Xcode export or Liftoff) → verify → notarize + staple → zip, disk image
           (+ notarize) → notes → appcast → latest.json, all staged in the product's state folder
-publish:  (GitHub: save the code first, so the release's tag is the release's commit) → newer-release check →
+publish:  (a code host's releases: save the code first, so the release's tag is the release's commit) → newer-release check →
           host upload (update files before the feed) → wait until live → save the code → after-release hook
 wait:     the live check alone (fetch latest.json and the appcast, and check every file's URL and size)
 save:     commit, tag, and push, as the product's git setting says
@@ -185,7 +185,7 @@ def job_publish(p, j, phase):
         raise Fail("A newer release is already out", "%s %s (build %s) was published from somewhere else while this one "
                    "was being built. Get the latest code (git pull), then start a new update." % (p["app"], l_ver, l_build))
     if not (l_build and str(l_build) == str(m["build"])):
-        if isinstance(host, hosts.GitHub) and p["git"]["after"] == "push":
+        if host.tags_release and p["git"]["after"] == "push":
             save_code(p, m, phase)   # the release's tag must be the release's commit
         host.publish(staged, m, phase)
     m["published_at"] = time.time()

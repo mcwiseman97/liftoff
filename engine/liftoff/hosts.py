@@ -1,4 +1,5 @@
-"""Where releases go: a git-pushed website, GitHub Releases, S3 / R2, a folder, or nowhere (build only).
+"""Where releases go: a git-pushed website, GitHub, GitLab, or Forgejo/Gitea/Codeberg Releases, S3 / R2, a folder,
+or nowhere (build only).
 
 Every host publishes the same staged files (the zip, the disk image, notes, appcast.xml, latest.json) and
 always puts the update files up before the appcast, so the feed never points at a file that isn't there yet.
@@ -9,18 +10,21 @@ import json
 import os
 import re
 import shutil
+import urllib.parse
 
 from .util import Fail, run, git, which, expand, short, read_text, write_text
 from . import products, net, sparkle as sp
 
 
 def make(p):
-    return {"git-site": GitSite, "github": GitHub, "s3": S3, "folder": Folder}.get(p["host"]["kind"], NoHost)(p)
+    return {"git-site": GitSite, "github": GitHub, "gitlab": GitLab, "forgejo": Forgejo, "s3": S3, "folder": Folder}.get(p["host"]["kind"], NoHost)(p)
 
 
 class Host:
     kind = "none"
     live = True         # has public URLs to check
+    tags_release = False    # a release on a code host: the commit and tag are pushed before it
+    label = ""
 
     def __init__(self, p):
         self.p = p
@@ -294,6 +298,8 @@ class GitSite(Host):
 
 class GitHub(Host):
     kind = "github"
+    tags_release = True
+    label = "GitHub Releases"
     cfg_key = "github"
 
     def repo(self):
@@ -429,6 +435,325 @@ class GitHub(Host):
         if self.repo_mode() and not self.c.get("feed_url", "").startswith("https://"):
             out.append(("Appcast address", False, "With the appcast in the repo, Settings › Hosting needs its public "
                         "address (for example https://you.github.io/app/appcast.xml).", [("Settings", "settings")]))
+        return out
+
+
+# ------------------------------------------------------------------ GitLab, Forgejo, Gitea, and Codeberg Releases
+
+def parse_remote(url):
+    """("https://host", "owner/name") of a git remote URL (https, ssh, or git@host:path); ("", "") for anything else."""
+    m = re.match(r"^(?:(\w[\w+.-]*)://)?(?:[^@/]+@)?([^/:]+)(?::(\d+))?[:/]+(.+?)(?:\.git)?/*$", (url or "").strip())
+    if not m or "." not in m.group(2):
+        return "", ""
+    scheme, host, port, path = m.groups()
+    if scheme in ("http", "https"):
+        return "%s://%s%s" % (scheme, host, ":" + port if port else ""), path
+    return "https://" + host, path
+
+
+def remote_of(folder, remote="origin"):
+    return parse_remote(git("remote", "get-url", remote or "origin", cwd=folder).stdout)
+
+
+def host_name(server):
+    return re.sub(r"^\w+://", "", server or "").split("/")[0]
+
+
+class ForgeReleases(Host):
+    """Releases on a code host other than GitHub. Like GitHub Releases, the commit and tag are pushed first, so the
+    release points at the release's commit, and the appcast is a file in each release."""
+    tags_release = True
+    default_server = ""
+    tool = ""
+    others = ("github.com",)    # hosts this kind never is (a remote there isn't a guess for the server)
+
+    def server(self):
+        return (self.c.get("server") or "").strip().rstrip("/") or self.default_server
+
+    def repo(self):
+        if (self.c.get("repo") or "").strip():
+            return self.c["repo"].strip().strip("/")
+        rs, rp = remote_of(products.project_dir(self.p), self.p["git"]["remote"])
+        return rp if rs and host_name(rs) == host_name(self.server()) else ""
+
+    def project_url(self):
+        return "%s/%s" % (self.server(), self.repo())
+
+    def where(self):
+        return self.repo() if host_name(self.server()) == host_name(self.default_server) else \
+            "%s/%s" % (host_name(self.server()), self.repo())
+
+    def tag(self, m):
+        return products.tag_for(self.p, m["version"], m["build"])
+
+    def title(self, m):
+        return products.fill_name(self.c.get("title") or "{app} {version}", self.p, m["version"], m["build"])
+
+    def describe(self):
+        return "%s (%s)" % (self.label, self.where())
+
+    def _download_dir(self):
+        tmp = os.path.join(products.state_dir(self.p["id"]), "release-download")
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        return tmp
+
+    def _install_check(self, url):
+        return [(self.tool_title, False, "Publishing to %s uses the %s command-line tool. Install it with Homebrew "
+                 "(brew install %s), then sign in." % (self.label, self.tool, self.tool),
+                 [("Copy Command", "copy:brew install " + self.tool), ("Open Its Page", "open:" + url)])]
+
+
+class GitLab(ForgeReleases):
+    """GitLab.com or your own GitLab, through glab. GitLab has no draft releases: glab uploads the files first and then
+    makes the release with all of them at once. The app reads /-/releases/permalink/latest/downloads/appcast.xml."""
+    kind = "gitlab"
+    cfg_key = "gitlab"
+    default_server = "https://gitlab.com"
+    others = ("github.com", "codeberg.org", "gitea.com")
+    tool = "glab"
+    tool_title = "GitLab CLI"
+    label = "GitLab Releases"
+
+    def glab(self, *args, timeout=600):
+        return run(["glab"] + list(args) + ["-R", self.project_url()], timeout=timeout, cwd=products.project_dir(self.p))
+
+    def base_url(self, version):
+        if not version:
+            return self.project_url() + "/-/releases/permalink/latest/downloads"
+        return "%s/-/releases/%s/downloads" % (self.project_url(),
+                                               urllib.parse.quote(products.tag_for(self.p, version), safe=""))
+
+    def release(self, tag=None):
+        """The release as GitLab describes it (the newest without a tag), or None when there's none."""
+        r = self.glab("release", "view", *([tag] if tag else []), "-F", "json", timeout=60)
+        if r.returncode != 0:
+            if re.search(r"not found|404|no release", r.stderr + r.stdout, re.I):
+                return None
+            raise Fail("Couldn't read GitLab Releases", "glab couldn't read %s's releases:\n%s"
+                       % (self.where(), (r.stderr or r.stdout).strip()[-300:]))
+        try:
+            return json.loads(r.stdout or "{}")
+        except ValueError:
+            raise Fail("Couldn't read GitLab Releases", "glab answered with something that isn't JSON:\n%s" % r.stdout[:300])
+
+    @staticmethod
+    def asset_names(rel):
+        return [link.get("name", "") for link in ((rel or {}).get("assets") or {}).get("links") or []]
+
+    def read_published(self, name):
+        rel = self.release()
+        if not rel or name not in self.asset_names(rel):
+            return False, ""
+        tmp = self._download_dir()
+        r = self.glab("release", "download", rel.get("tag_name", ""), "--asset-name", name, "--dir", tmp, timeout=120)
+        f = os.path.join(tmp, name)
+        if r.returncode == 0 and os.path.exists(f):
+            return True, read_text(f)
+        raise Fail("Couldn't read GitLab Releases", (r.stderr or r.stdout).strip()[-300:])
+
+    def publish(self, staged, m, phase):
+        tag = self.tag(m)
+        assets = [os.path.join(staged, n) for n in m["upload_order"]]
+        rel = self.release(tag)
+        r = None
+        if rel is None:
+            phase("Creating the GitLab release %s (uploading files)" % tag, 0.2)
+            r = self.glab("release", "create", tag, *assets, "--name", self.title(m),
+                          "--notes-file", os.path.join(staged, m["notes_md"]), "--no-update", timeout=3600)
+        else:
+            have = self.asset_names(rel)
+            missing = [a for a in assets if os.path.basename(a) not in have]
+            if missing:
+                phase("Uploading to the existing release %s" % tag, 0.2)
+                r = self.glab("release", "upload", tag, *missing, timeout=3600)
+        if r is not None and r.returncode != 0:
+            msg = (r.stderr or r.stdout).strip()
+            hint = ""
+            if re.search(r"413|too large|exceeds|size", msg, re.I):
+                hint = ("\n\nA file is over the project's upload limit (100 MB on GitLab.com). Publish the files to "
+                        "a website or S3/R2 instead (Settings › Hosting).")
+            raise Fail("Couldn't upload to GitLab", "glab couldn't make the release:\n%s%s\n\nClick Publish Again to "
+                       "retry; files already uploaded aren't sent twice." % (msg[-500:], hint))
+
+    def pull_back(self, appcast_text, latest_text, m, phase):
+        # GitLab has no drafts: deleting the release (its tag stays) makes permalink/latest the release before it.
+        tag = self.tag(m)
+        r = self.glab("release", "delete", tag, "--yes", timeout=120)
+        if r.returncode != 0 and not re.search(r"not found|404", r.stderr, re.I):
+            raise Fail("Couldn't pull back the GitLab release", (r.stderr or r.stdout).strip()[-400:])
+
+    def checks(self):
+        if not which("glab"):
+            return self._install_check("https://gitlab.com/gitlab-org/cli")
+        host = host_name(self.server())
+        if run(["glab", "auth", "status", "--hostname", host], timeout=30).returncode != 0:
+            cmd = "glab auth login --hostname " + host
+            return [("GitLab sign-in", False, "glab isn't signed in to %s. Run this in Terminal and follow its "
+                     "steps:\n\n    %s" % (host, cmd),
+                     [("Copy Command", "copy:" + cmd), ("Open Terminal", "open:/System/Applications/Utilities/Terminal.app")])]
+        if not self.repo():
+            return [("GitLab project", False, "The project's git remote isn't on %s, and Settings › Hosting names no "
+                     "project. Add it there (group/name)." % host, [("Settings", "settings")])]
+        v = run(["glab", "repo", "view", self.project_url(), "-F", "json"], timeout=60)
+        if v.returncode != 0:
+            return [("GitLab project", False, "glab can't see %s:\n%s" % (self.where(), (v.stderr or v.stdout).strip()[-300:]),
+                     [("Settings", "settings")])]
+        try:
+            info = json.loads(v.stdout or "{}")
+        except ValueError:
+            info = {}
+        perms = info.get("permissions") or {}
+        levels = [(perms.get(k) or {}).get("access_level") or 0 for k in ("project_access", "group_access")]
+        can = max(levels) >= 30 if any(levels) else True     # Developer or above makes releases
+        out = [("GitLab project", can, "Releases go to %s." % self.where() if can else
+                "Your GitLab account can't make releases in %s (it needs the Developer role or above)." % self.where(), [])]
+        if products.sparkle(self.p):
+            vis = (info.get("visibility") or "private").lower()
+            out.append(("Public downloads", vis == "public", "The project is public, so the app can download its "
+                        "updates." if vis == "public" else "%s is %s. The app can't download updates from a project "
+                        "that isn't public. Make it public, or publish the files to a website or S3/R2 instead."
+                        % (self.where(), vis), [("Settings", "settings")]))
+        return out
+
+
+class Forgejo(ForgeReleases):
+    """Codeberg, Forgejo, and Gitea, through tea. Releases are made as drafts, filled, then published, like GitHub;
+    the app reads releases/download/latest/appcast.xml (the newest published release)."""
+    kind = "forgejo"
+    cfg_key = "forgejo"
+    default_server = "https://codeberg.org"
+    others = ("github.com", "gitlab.com")
+    tool = "tea"
+    tool_title = "tea (Gitea CLI)"
+
+    @property
+    def label(self):
+        return "Codeberg Releases" if host_name(self.server()) == "codeberg.org" else "Forgejo/Gitea Releases"
+
+    def login(self):
+        """The name of tea's sign-in for this server, or ""."""
+        if not hasattr(self, "_login"):
+            self._login = ""
+            r = run(["tea", "logins", "list", "--output", "json"], timeout=30)
+            try:
+                rows = json.loads(r.stdout or "[]") if r.returncode == 0 else []
+            except ValueError:
+                rows = []
+            for row in rows:
+                if host_name(row.get("url", "")).lower() == host_name(self.server()).lower():
+                    self._login = row.get("name", "")
+                    break
+        return self._login
+
+    def tea(self, command, *args, timeout=600):
+        # tea reads flags only before its arguments: tea releases edit --login L --repo R <tag> ...
+        return run(["tea"] + command.split() + ["--login", self.login(), "--repo", self.repo()] + list(args),
+                   timeout=timeout, cwd=products.project_dir(self.p))
+
+    def api(self, endpoint, out=None, timeout=60):
+        args = ["api", "--login", self.login(), "--repo", self.repo()] + (["--output", out] if out else []) + [endpoint]
+        return run(["tea"] + args, timeout=timeout, cwd=products.project_dir(self.p))
+
+    def api_json(self, endpoint, missing=None):
+        r = self.api(endpoint)
+        try:
+            d = json.loads(r.stdout or "null")
+        except ValueError:
+            d = None
+        if r.returncode != 0 or d is None or (isinstance(d, dict) and d.get("message") and not d.get("id")):
+            text = (r.stderr + r.stdout).strip()
+            if missing is not None and re.search(r"not found|be found|404|does not exist", text, re.I):
+                return missing
+            raise Fail("Couldn't read %s" % self.label, "tea couldn't read %s:\n%s" % (self.where(), text[-300:]))
+        return d
+
+    def base_url(self, version):
+        if not version:
+            return self.project_url() + "/releases/download/latest"
+        return "%s/releases/download/%s" % (self.project_url(), urllib.parse.quote(products.tag_for(self.p, version), safe=""))
+
+    def release(self, tag):
+        """The release with this tag, drafts included (the list shows drafts to people who can write; the tag endpoint
+        doesn't), or None."""
+        for rel in self.api_json("repos/{owner}/{repo}/releases?limit=50", missing=[]) or []:
+            if rel.get("tag_name") == tag:
+                return rel
+        return None
+
+    def read_published(self, name):
+        rel = self.api_json("repos/{owner}/{repo}/releases/latest", missing={})
+        asset = next((a for a in (rel or {}).get("assets") or [] if a.get("name") == name), None)
+        if not asset:
+            return False, ""
+        f = os.path.join(self._download_dir(), name)
+        r = self.api(asset["browser_download_url"], out=f, timeout=120)
+        if r.returncode == 0 and os.path.exists(f):
+            return True, read_text(f)
+        raise Fail("Couldn't read %s" % self.label, (r.stderr or r.stdout).strip()[-300:])
+
+    def publish(self, staged, m, phase):
+        tag = self.tag(m)
+        assets = [os.path.join(staged, n) for n in m["upload_order"]]
+        rel = self.release(tag)
+        if rel is None:
+            phase("Creating the release %s as a draft (uploading files)" % tag, 0.2)
+            args = ["--tag", tag, "--title", self.title(m),
+                    "--note-file", os.path.join(staged, m["notes_md"]), "--draft"]
+            for a in assets:
+                args += ["--asset", a]
+            r = self.tea("releases create", *args, timeout=3600)
+        else:
+            have = {a.get("name") for a in rel.get("assets") or []}
+            missing = [a for a in assets if os.path.basename(a) not in have]
+            r = None
+            if missing:
+                phase("Uploading to the existing release %s" % tag, 0.2)
+                r = self.tea("releases assets create", tag, *missing, timeout=3600)
+        if r is not None and r.returncode != 0:
+            raise Fail("Couldn't upload to %s" % host_name(self.server()), "tea couldn't make the release:\n%s\n\n"
+                       "Nothing is public yet. Click Publish Again; files already uploaded aren't sent twice."
+                       % (r.stderr or r.stdout).strip()[-500:])
+        phase("Publishing the release", 0.4)
+        r = self.tea("releases edit", "--draft", "false", tag, timeout=120)
+        if r.returncode != 0:
+            raise Fail("Couldn't publish the release", (r.stderr or r.stdout).strip()[-400:])
+
+    def pull_back(self, appcast_text, latest_text, m, phase):
+        # A draft isn't the latest release, so releases/download/latest serves the release before it.
+        r = self.tea("releases edit", "--draft", "true", self.tag(m), timeout=120)
+        if r.returncode != 0:
+            raise Fail("Couldn't pull back the release", (r.stderr or r.stdout).strip()[-400:])
+
+    def checks(self):
+        if not which("tea"):
+            return self._install_check("https://gitea.com/gitea/tea")
+        if run(["tea", "api", "--help"], timeout=30).returncode != 0:
+            return [(self.tool_title, False, "This tea is too old for Liftoff (it has no tea api). Update it: "
+                     "brew upgrade tea", [("Copy Command", "copy:brew upgrade tea")])]
+        host = host_name(self.server())
+        if not self.login():
+            return [("%s sign-in" % host, False, "tea isn't signed in to %s. Run this in Terminal and follow its steps "
+                     "(it asks for an access token: on %s, open Settings › Applications and make one that can read and "
+                     "write repositories):\n\n    tea login add --url %s" % (host, host, self.server()),
+                     [("Copy Command", "copy:tea login add --url " + self.server()),
+                      ("Open Terminal", "open:/System/Applications/Utilities/Terminal.app")])]
+        if not self.repo():
+            return [("Repo", False, "The project's git remote isn't on %s, and Settings › Hosting names no repo. Add "
+                     "it there (owner/name)." % host, [("Settings", "settings")])]
+        try:
+            info = self.api_json("repos/{owner}/{repo}")
+        except Fail as f:
+            return [("Repo", False, f.message, [("Settings", "settings")])]
+        perms = info.get("permissions") or {}
+        can = bool(perms.get("push") or perms.get("admin")) if perms else True
+        out = [("Repo", can, "Releases go to %s." % self.where() if can else
+                "Your %s account can't make releases in %s (it needs write access)." % (host, self.where()), [])]
+        if products.sparkle(self.p):
+            public = not info.get("private") and not info.get("internal")
+            out.append(("Public downloads", public, "The repo is public, so the app can download its updates." if public
+                        else "%s isn't public. The app can't download updates from a private repo's releases. Make it "
+                        "public, or publish the files to a website or S3/R2 instead." % self.where(), [("Settings", "settings")]))
         return out
 
 

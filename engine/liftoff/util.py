@@ -36,7 +36,7 @@ def _read_env_file(path):
 
 # Test mode: a test.env file in ROOT. Keys:
 #   SKIP_NOTARIZE=1       never contact Apple's notary service
-#   FAKE_BIN=<dir>        put stand-in tools (gh, aws) first on PATH
+#   FAKE_BIN=<dir>        put stand-in tools (gh, glab, tea, aws) first on PATH
 #   URL_MAP=<a>=><b>,...  fetch URLs starting with a from b instead
 #   ALFRED_PREFS=<dir>    an Alfred.alfredpreferences folder to read and write
 #   WORKFLOW_DIR=<dir>    the workflow folder whose keywords Liftoff keeps up to date

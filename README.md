@@ -14,7 +14,7 @@ After that, the product's keyword opens its release window:
 2. **Version.** Pick fix, feature, or big change. The version and build are filled in for you.
 3. **Release notes.** Write them, start from your commit messages, or have Claude draft them.
 4. **Build, sign, notarize.** Archive, sign, check the signature, notarize, and staple. Liftoff then makes the zip and disk image and writes the appcast.
-5. **Publish** to your website, GitHub Releases, S3/R2, or a folder. Liftoff asks first, unless you told it not to.
+5. **Publish** to your website, GitHub, GitLab, or Codeberg/Forgejo/Gitea Releases, S3/R2, or a folder. Liftoff asks first, unless you told it not to.
 6. **Live.** Liftoff waits until the public URLs actually serve the appcast *and* every file at its right size.
 7. **Save code.** Commit, tag, and push, or less, as you choose.
 
@@ -48,6 +48,8 @@ Long steps keep going if you close the window. If something fails, fix it and op
   - a paid Apple Developer account (for Developer ID and notarization)
   - [Sparkle 2](https://sparkle-project.org) in your app (for in-app updates)
   - [`gh`](https://cli.github.com) (for GitHub Releases)
+  - [`glab`](https://gitlab.com/gitlab-org/cli) (for GitLab Releases)
+  - [`tea`](https://gitea.com/gitea/tea) (for Codeberg, Forgejo, or Gitea Releases)
   - the `aws` CLI (for S3/R2)
   - [Claude Code](https://claude.com/claude-code) (for drafted notes)
 
@@ -88,18 +90,20 @@ Every answer is a setting you can change later (the product window's Settings bu
 | Signing (paid) | **Xcode's Developer ID export** (uses your account in Xcode; needed for provisioning profiles), or **Liftoff signs it** with your certificate, every nested piece inside out. Plus your Team ID and the name of your notarization login. |
 | Updates | In-app updates with Sparkle (notes in the update window, as a linked page, or none), or **downloads only**. |
 | Update key | Sparkle's private key in your **login Keychain** (any account name) or in a **file**, for example on an encrypted drive or shared with a team. |
-| Hosting | **Your website** (a git repo Liftoff commits to and pushes), **GitHub Releases**, **S3 or Cloudflare R2**, **a folder** (a synced drive or mounted server), or **nowhere** (just build). |
+| Hosting | **Your website** (a git repo Liftoff commits to and pushes), **GitHub Releases**, **GitLab Releases**, **Codeberg, Forgejo, or Gitea Releases**, **S3 or Cloudflare R2**, **a folder** (a synced drive or mounted server), or **nowhere** (just build). |
 | Disk image | **Styled** (your colors or your own picture, with the app and an Applications shortcut laid out), **plain**, or **none**. Also the file name (`{app}-{version}`) and volume name. |
 | Version numbers | Semantic (`1.4.2`), calendar (`2026.12.1`), or you type it. |
 | Build numbers | One more each release, today's date (`2026121101`), the git commit count, or you type it. Liftoff always checks the build goes up, because Sparkle compares build numbers. |
 | Release notes | Claude drafts them, they start from commit messages, or you write them. Also an optional changelog file, its heading format, and guidance for Claude's tone. |
-| After release | Commit, tag, and push; commit and tag; or leave git to you. Either commit only the files Liftoff changed or everything. Also the tag format, commit message, and remote. |
+| After release | Commit, tag, and push; commit and tag; or leave git to you. Either commit only the files Liftoff changed or everything. Also the tag format, commit message, and remote. Pushing is plain `git`, so any host works: GitHub, GitLab, Codeberg, Forgejo, Gitea, Bitbucket, or your own server. |
 | Extras | Ask before publishing, or publish as soon as it's built. Commands to run before building (tests, `xcodegen generate`) and after the release is live (a Homebrew cask bump, a dSYM upload). The live check's time limit. |
 
 ### Hosting notes
 
-- **Your website (git).** Give the site's repo, the folder for updates (zip, appcast, notes), and its public address, plus optionally a separate folder for the disk image. If your site has a build step (Astro, Next, Hugo, a `build.mjs`), it must copy those folders into the built site. The live check catches it when it doesn't.
+- **Your website (git).** The site's repo can be on any git host. Give the site's repo, the folder for updates (zip, appcast, notes), and its public address, plus optionally a separate folder for the disk image. If your site has a build step (Astro, Next, Hugo, a `build.mjs`), it must copy those folders into the built site. The live check catches it when it doesn't.
 - **GitHub Releases.** Each version becomes a release on the app's repo. The appcast is attached to every release, and the app reads `https://github.com/<owner>/<repo>/releases/latest/download/appcast.xml`. The appcast can also be a file in the repo served by GitHub Pages. In-app updates need a **public** repo. Liftoff creates each release as a draft, uploads everything, then publishes it, so "latest" never points at half a release.
+- **GitLab Releases.** The same on GitLab.com or your own GitLab (subgroups too), through `glab` signed in with `glab auth login`. The app reads `https://gitlab.com/<group>/<project>/-/releases/permalink/latest/downloads/appcast.xml`. GitLab has no draft releases, so `glab` uploads every file first and then makes the release with all of them at once; pulling a release back deletes it (its tag stays). Files go up as project uploads, which GitLab.com limits to 100 MB each. In-app updates need a **public** project.
+- **Codeberg, Forgejo, or Gitea Releases.** The same on Codeberg or your own Forgejo or Gitea server, through `tea` signed in with `tea login add`. The app reads `https://codeberg.org/<owner>/<repo>/releases/download/latest/appcast.xml`. Like GitHub, each release is made as a draft, filled, then published. In-app updates need a **public** repo.
 - **S3 / R2.** Liftoff uploads with `aws s3 cp` using a profile you set up yourself (`aws configure --profile name`); it never sees the keys. Update files are uploaded first and the appcast last. The appcast and `latest.json` get `Cache-Control: no-cache`; versioned files are cached forever.
 - **A folder.** Liftoff copies the files there. If the folder is on the web, give its address for in-app updates and the live check.
 
@@ -121,7 +125,7 @@ Before every release (and right after you create a product), Liftoff checks:
   - It shows you the `generate_keys` commands to create, export (back up), and import a key.
   - It reminds you to keep a backup until you say you have one.
 - **Sandboxed apps.** Sparkle's `SUEnableInstallerLauncherService` and mach-lookup entitlements are in place.
-- **The host.** The website repo, `gh` sign-in and repo access, or the bucket can be reached.
+- **The host.** The website repo, the `gh`, `glab`, or `tea` sign-in and repo access, or the bucket can be reached.
 - **Git.** Your remote is set up, Claude Code is installed (if Claude drafts the notes), and Finder access is allowed (for styled disk images).
 
 Commands that involve a password, key, or token are always shown for **you** to run. Liftoff never asks for, stores, or sends secrets.
@@ -215,7 +219,7 @@ alfred/build.sh
 - `alfred/make_workflow.py` generates the window. `alfred/build.sh` makes `dist/Liftoff.alfredworkflow`.
 - `e2e/run_e2e.py` runs a throwaway sample app through setup and releases to every kind of host. Everything stays in a temporary folder:
   - a local web server stands in for the internet
-  - a fake `gh` and `aws` stand in for GitHub and S3
+  - fake `gh`, `glab`, `tea`, and `aws` tools stand in for GitHub, GitLab, Codeberg, and S3
   - notarization is skipped
   - nothing is published, pushed to a real repo, or installed in Alfred
 

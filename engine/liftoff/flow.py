@@ -23,13 +23,16 @@ def steps_for(p):
         out.append(("publish", "Publish to " + short_host(p)))
     if host.live:
         out.append(("live", "Live"))
-    if p["git"]["after"] != "none" and not (p["host"]["kind"] == "github" and p["git"]["after"] == "push"):
+    if p["git"]["after"] != "none" and not (hosts.make(p).tags_release and p["git"]["after"] == "push"):
         out.append(("save", "Commit and tag" if p["git"]["after"] == "tag" else "Save code"))
     return out
 
 
 def short_host(p):
-    return {"git-site": "your website", "github": "GitHub", "s3": "S3", "folder": "the folder"}.get(p["host"]["kind"], "")
+    if p["host"]["kind"] == "forgejo":
+        return hosts.host_name(hosts.make(p).server()) or "Forgejo"
+    return {"git-site": "your website", "github": "GitHub", "gitlab": "GitLab", "s3": "S3",
+            "folder": "the folder"}.get(p["host"]["kind"], "")
 
 
 def marks(p, current, st="now", metas=None):
@@ -601,7 +604,9 @@ def do(p, action, fields, notes_text):
         return screen(p, sit, icon="arrow.uturn.backward.circle.fill", tone="red", title="Pull back %s %s?" % (p["app"], v),
                       body="This takes %s (build %s) out of the update feed and latest.json, so no one else is offered it. "
                            "People who already installed it keep it until you release a newer version.\n\n"
-                           "Use it for a release that's broken; then fix it and release a new version." % (v, b),
+                           "Use it for a release that's broken; then fix it and release a new version.%s" % (v, b,
+                           "\n\nGitLab has no draft releases, so its release is deleted (the tag stays)."
+                           if p["host"]["kind"] == "gitlab" else ""),
                       steps=all_done(p), buttons={"bPrimary": ("Pull Back", "pullback_yes"), "bLeft": ("Cancel", "recheck")})
     if action == "pullback_yes":
         jobs.start(p, "pullback", version=sit["l_ver"], build=sit["l_build"])

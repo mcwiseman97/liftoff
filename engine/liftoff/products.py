@@ -64,7 +64,7 @@ DEFAULTS = {
         "dmg_background": "",   # your own 640x420 picture (PNG; a file@2x.png beside it is used too)
     },
     "host": {
-        "kind": "none",         # git-site | github | s3 | folder | none
+        "kind": "none",         # git-site | github | gitlab | forgejo | s3 | folder | none
         "keep": 3,              # how many old versions' files stay on the host (git-site, folder)
         "git_site": {
             "repo": "",         # the website's git repo on this Mac
@@ -79,6 +79,16 @@ DEFAULTS = {
             "appcast": "release",   # release: an asset of each release | repo: a file in the project repo (GitHub Pages)
             "appcast_dir": "docs",  # repo mode: folder in the project repo
             "feed_url": "",     # repo mode: the public URL of appcast.xml
+            "title": "{app} {version}",
+        },
+        "gitlab": {             # GitLab.com or your own GitLab, through glab
+            "server": "",       # https://gitlab.com; empty = the project's git remote
+            "repo": "",         # group/name (subgroups too); empty = the project's git remote
+            "title": "{app} {version}",
+        },
+        "forgejo": {            # Codeberg, Forgejo, or Gitea, through tea
+            "server": "",       # https://codeberg.org; empty = the project's git remote
+            "repo": "",         # owner/name; empty = the project's git remote
             "title": "{app} {version}",
         },
         "s3": {
@@ -109,7 +119,7 @@ DEFAULTS = {
     "live_timeout": 600,        # seconds to wait for the host to serve the new files
 }
 
-HOST_KINDS = ["git-site", "github", "s3", "folder", "none"]
+HOST_KINDS = ["git-site", "github", "gitlab", "forgejo", "s3", "folder", "none"]
 
 
 def merged(base, over):

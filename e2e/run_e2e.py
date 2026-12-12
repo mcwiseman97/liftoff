@@ -32,7 +32,7 @@ sys.path.insert(0, ENGINE)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--keep", action="store_true", help="keep the temporary folder")
-ap.add_argument("--only", default="folder,site,github,s3,failures,settings,command")
+ap.add_argument("--only", default="folder,site,github,gitlab,forgejo,s3,failures,settings,command")
 ap.add_argument("--sparkle", default=os.environ.get("LIFTOFF_SPARKLE", ""),
                 help="a Sparkle.framework to embed in the sample app (or set LIFTOFF_SPARKLE)")
 ap.add_argument("--root", default="")
@@ -80,9 +80,10 @@ BASE = "http://127.0.0.1:%d" % PORT
 
 fakebin = os.path.join(ROOT, "fakebin")
 shutil.copytree(os.path.join(HERE, "fakebin"), fakebin)
-os.makedirs(os.path.join(SERVED, "gh"), exist_ok=True)
-os.makedirs(os.path.join(SERVED, "s3", "bucket"), exist_ok=True)
-json.dump({"gh_root": os.path.join(SERVED, "gh"), "s3_root": os.path.join(SERVED, "s3")},
+for d in ("gh", "gl", "cb", "s3/bucket"):
+    os.makedirs(os.path.join(SERVED, d), exist_ok=True)
+json.dump({"gh_root": os.path.join(SERVED, "gh"), "gl_root": os.path.join(SERVED, "gl"), "cb_root": os.path.join(SERVED, "cb"),
+           "s3_root": os.path.join(SERVED, "s3")},
           open(os.path.join(fakebin, "config.json"), "w"))
 
 prefs = os.path.join(ROOT, "Alfred.alfredpreferences")
@@ -95,8 +96,9 @@ wf = os.path.join(prefs, "workflows", "user.workflow.LIFTOFF")
 sh([sys.executable, os.path.join(REPO, "alfred", "make_workflow.py"), wf])
 
 with open(os.path.join(HOME, "test.env"), "w") as f:
-    f.write("SKIP_NOTARIZE=1\nFAKE_BIN=%s\nURL_MAP=https://sample.test/=>%s/,https://github.com/=>%s/gh/\n"
-            "ALFRED_PREFS=%s\nWORKFLOW_DIR=%s\nNO_SELF_UPDATE=1\n" % (fakebin, BASE, BASE, prefs, wf))
+    f.write("SKIP_NOTARIZE=1\nFAKE_BIN=%s\nURL_MAP=https://sample.test/=>%s/,https://github.com/=>%s/gh/,"
+            "https://gitlab.com/=>%s/gl/,https://codeberg.org/=>%s/cb/\n"
+            "ALFRED_PREFS=%s\nWORKFLOW_DIR=%s\nNO_SELF_UPDATE=1\n" % (fakebin, BASE, BASE, BASE, BASE, prefs, wf))
 
 ENV = dict(os.environ, LIFTOFF_HOME=HOME)
 
@@ -410,18 +412,72 @@ if "github" in opts.only:
                                 capture_output=True, text=True).stderr
         ok("adhoc" not in sp_sig and "TeamIdentifier=" + team in sp_sig, "Sparkle's helpers are re-signed with Developer ID too")
 
+if "gitlab" in opts.only:
+    print("\n== GitLab Releases (fake glab), a project in a subgroup, 1.3.0", flush=True)
+    p = product(pid)
+    p["host"]["kind"] = "gitlab"
+    p["host"]["gitlab"].update(server="https://gitlab.com", repo="example/apps/sample")
+    p["packages"]["dmg"] = "none"
+    put_product(p)
+    set_feed("https://gitlab.com/example/apps/sample/-/releases/permalink/latest/downloads/appcast.xml")
+    out = release(pid, "New feature", "- GitLab release", "1.3.0")
+    out = publish(pid, out)
+    gl = "gl/example/apps/sample/-/releases/"
+    ok("<sparkle:version>" in fetch(gl + "permalink/latest/downloads/appcast.xml"), "permalink/latest serves the appcast")
+    ok("/-/releases/v1.3.0/downloads/LiftoffSample-1.3.0.zip" in fetch(gl + "v1.3.0/downloads/appcast.xml"),
+       "the appcast points at the release's own download")
+    calls = open(os.path.join(SERVED, "gl", "calls.log")).read()
+    ok("release create v1.3.0" in calls and "-R https://gitlab.com/example/apps/sample" in calls, "release made with glab")
+    ok(sh("git ls-remote --tags origin v1.3.0", cwd=APP).stdout.strip() != "", "tag pushed before the release")
+    from liftoff import hosts as H  # noqa: E402
+    h = H.make(product(pid))
+    ok(h.last_release()[0] == "1.3.0", "the last release is read back through glab")
+    before = open(os.path.join(SERVED, "gl", "calls.log")).read()
+    staged = os.path.join(SERVED, "gl", "example", "apps", "sample", "store", "v1.3.0")
+    h.publish(staged, {"version": "1.3.0", "build": "x", "upload_order": sorted(os.listdir(staged)), "notes_md": ""},
+              lambda *a: None)
+    again = open(os.path.join(SERVED, "gl", "calls.log")).read()[len(before):]
+    ok("release view" in again and "upload" not in again and "create" not in again, "publishing again sends nothing twice")
+    h.pull_back(None, "", {"version": "1.3.0", "build": "x"}, lambda *a: None)
+    ok(fetch(gl + "permalink/latest/downloads/appcast.xml") == "" and "release delete v1.3.0 --yes" in
+       open(os.path.join(SERVED, "gl", "calls.log")).read(), "pull back deletes the release (GitLab has no drafts)")
+
+if "forgejo" in opts.only:
+    print("\n== Codeberg Releases (fake tea), with a disk image, 1.3.1", flush=True)
+    p = product(pid)
+    p["host"]["kind"] = "forgejo"
+    p["host"]["forgejo"].update(server="https://codeberg.org", repo="example/sample")
+    p["packages"]["dmg"] = "plain"
+    put_product(p)
+    set_feed("https://codeberg.org/example/sample/releases/download/latest/appcast.xml")
+    out = release(pid, "Fix or polish", "- Codeberg release", "1.3.1")
+    out = publish(pid, out)
+    cb = "cb/example/sample/releases/download/"
+    ok("<sparkle:version>" in fetch(cb + "latest/appcast.xml"), "releases/download/latest serves the appcast")
+    ok(os.path.exists(os.path.join(SERVED, cb, "v1.3.1", "LiftoffSample-1.3.1.dmg")), "the disk image is in the release")
+    calls = open(os.path.join(SERVED, "cb", "calls.log")).read()
+    ok("releases create --login codeberg.org --repo example/sample --tag v1.3.1" in calls and "--draft" in calls
+       and "releases edit --login codeberg.org --repo example/sample --draft false v1.3.1" in calls,
+       "release made as a draft, then published")
+    from liftoff import hosts as H  # noqa: E402
+    h = H.make(product(pid))
+    ok(h.last_release()[0] == "1.3.1", "the last release is read back through tea")
+    h.pull_back(None, "", {"version": "1.3.1", "build": "x"}, lambda *a: None)
+    ok(fetch(cb + "latest/appcast.xml") == "", "pull back makes it a draft, so latest no longer serves it")
+    sh([os.path.join(fakebin, "tea"), "releases", "edit", "--repo", "example/sample", "--draft", "false", "v1.3.1"])
+
 if "s3" in opts.only:
-    print("\n== S3 (fake aws), downloads only, no disk image, 1.2.1", flush=True)
+    print("\n== S3 (fake aws), downloads only, no disk image, 1.3.2", flush=True)
     p = product(pid)
     p["host"]["kind"] = "s3"
     p["host"]["s3"].update(bucket="bucket", prefix="apps/sample", public_url="https://sample.test/s3/bucket/apps/sample")
     p["updates"]["sparkle"] = False
     p["packages"]["dmg"] = "none"
     put_product(p)
-    out = release(pid, "Fix or polish", "- S3 release", "1.2.1")
+    out = release(pid, "Fix or polish", "- S3 release", "1.3.2")
     out = publish(pid, out)
     latest = json.loads(fetch("s3/bucket/apps/sample/latest.json") or "{}")
-    ok(latest.get("version") == "1.2.1", "latest.json on S3")
+    ok(latest.get("version") == "1.3.2", "latest.json on S3")
     meta = json.load(open(os.path.join(SERVED, "s3", "bucket", "apps/sample/latest.json.meta.json")))
     ok("no-cache" in meta.get("--cache-control", ""), "feed uploaded with no-cache")
     calls = open(os.path.join(SERVED, "s3", "calls.log")).read().splitlines()
@@ -440,13 +496,13 @@ if "failures" in opts.only:
     src = os.path.join(APP, "Sources", "Extra.swift")
     good = open(src).read()
     open(src, "w").write("let extra: Int = \"not a number\"\n")
-    out = release(pid, "Fix or polish", "- Lag test", "1.2.2")
+    out = release(pid, "Fix or polish", "- Lag test", "1.3.3")
     ok(title(out) == "LiftoffSample didn't build", "compile error reported: %s" % title(out))
     ok("Extra.swift" in body(out) and "error:" in body(out), "the error line is shown")
     open(src, "w").write(good)
     out = press(out, "Build Again")
     out = wait_job(pid, out)
-    ok(title(out).startswith("Publish LiftoffSample 1.2.2"), "Build Again after the fix: %s" % title(out))
+    ok(title(out).startswith("Publish LiftoffSample 1.3.3"), "Build Again after the fix: %s" % title(out))
     out = press(out, "Publish")
     out = wait_job(pid, out, limit=300)
     ok(title(out) == "Not live yet", "a host that isn't serving the files is caught: %s" % title(out))
@@ -467,7 +523,7 @@ if "failures" in opts.only:
     out = press(out, "Stop")
     ok(title(out) == "Stopped", "a build can be stopped: %s" % title(out))
     out = press(out, "Continue")
-    ok("1.2.3" in title(out) or title(out) in ("Release notes", "Ready to build"), "after stopping, it picks up: %s" % title(out))
+    ok("1.3.4" in title(out) or title(out) in ("Release notes", "Ready to build"), "after stopping, it picks up: %s" % title(out))
 
 if "settings" in opts.only:
     print("\n== Settings: change keywords, a second product, remove", flush=True)

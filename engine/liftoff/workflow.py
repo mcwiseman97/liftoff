@@ -178,7 +178,8 @@ def build_info(products_list, old=None):
         "description": "Build, sign, notarize, and publish your Mac apps' updates",
         "readme": ("Type npr (New Product Release) to set up an app. You name it and choose its keywords, like "
                    "\"Build Driftwood\" with bd, and make every choice your own: Apple account, signing, Sparkle updates, "
-                   "where releases go (your website, GitHub Releases, S3/R2, a folder), disk image, versions, notes, "
+                   "where releases go (your website, GitHub, GitLab, or Codeberg/Forgejo/Gitea Releases, S3/R2, a folder), "
+                   "disk image, versions, notes, "
                    "and git.\n\nThen its keyword opens its release window: it checks this Mac, asks the version and notes, "
                    "builds, signs, notarizes, publishes, waits until it's live, and saves the code. Long steps keep going "
                    "if you close the window. If something fails, fix it and open it again: it picks up where it stopped.\n\n"
