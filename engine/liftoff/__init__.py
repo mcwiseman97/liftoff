@@ -5,7 +5,7 @@ The modules here know nothing about Alfred except render.py.
 """
 
 NAME = "Liftoff"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 BUNDLE_ID = "io.github.mcwiseman97.liftoff"
 # Where Liftoff looks for its own updates (GitHub Releases with a .alfredworkflow asset).
 REPO = "mcwiseman97/liftoff"
