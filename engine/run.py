@@ -47,7 +47,7 @@ def screen_for(ctx, how):
         if not p:
             return welcome()
         d = wizard.draft()
-        if d.get("token") == ctx:
+        if wizard.resumable(d, ctx):
             return wizard.show(d)
         return wizard.start_edit(p)
     p = products.get(ctx)

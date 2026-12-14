@@ -61,6 +61,12 @@ def set_entry(p, version, build, notes):
     path = products.changelog_path(p)
     if not path:
         return ""
+    write_entry(p, path, version, build, notes)
+    return path
+
+
+def write_entry(p, path, version, build, notes):
+    """The entry in any changelog file (the project's, or the website's copy), made from the product's template."""
     text = read_text(path) if os.path.exists(path) else "# Changelog\n\n"
     text = _without(p, text, version)
     block = _heading(p, version, build) + "\n" + "".join("- %s\n" % n for n in notes) + "\n"
@@ -75,13 +81,16 @@ def set_entry(p, version, build, notes):
         else:
             text = text.rstrip("\n") + "\n\n" + block
     write_text(path, re.sub(r"\n{3,}", "\n\n", text))
-    return path
 
 
 def remove_entry(p, version):
     path = products.changelog_path(p)
     if path and os.path.exists(path):
-        write_text(path, _without(p, read_text(path), version))
+        remove_entry_at(p, path, version)
+
+
+def remove_entry_at(p, path, version):
+    write_text(path, _without(p, read_text(path), version))
 
 
 def recent(p, limit=2500):

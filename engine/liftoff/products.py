@@ -76,6 +76,8 @@ DEFAULTS = {
             "updates_url": "",  # that folder's public URL
             "downloads_dir": "",    # folder for the disk image (empty = updates_dir)
             "downloads_url": "",    # its public URL (empty = updates_url)
+            "page_file": "",        # the app's page details (JSON or front matter): version, date, download set each release
+            "page_changelog": "",   # the page's changelog (Markdown): each release's entry goes at the top
             "message": "Release {app} {version}",
         },
         "github": {

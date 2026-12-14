@@ -62,7 +62,7 @@ def button(id_, text, slot=None, shortcut=None, **extra):
 
 
 def step_row(i):
-    # One line per step: icon and title on the left, a short note (truncated) in the rest, so all 15 setup
+    # One line per step: icon and title on the left, a short note (truncated) in the rest, so all 17 setup
     # steps fit on a laptop screen.
     return {"id": "s%d" % i, "type": "view", "layout": "border", "spacing": 6, "padding": 1, "hidden": True,
             "constraints": {"stretch": "horizontal"},

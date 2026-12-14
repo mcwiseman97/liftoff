@@ -384,6 +384,11 @@ if "site" in opts.only:
     os.chmod(hook, 0o755)
     site = os.path.join(ROOT, "site")
     sh(["git", "clone", "-q", site_bare, site])
+    os.makedirs(os.path.join(site, "apps", "sample"))
+    open(os.path.join(site, "apps", "sample", "app.json"), "w").write(
+        '{\n  "name": "LiftoffSample",\n  "icon": { "light": "a.png", "dark": "b.png" },\n  "version": "1.0.0",\n'
+        '  "updated": "2026-01-01",\n  "download": "https://sample.test/old.dmg",\n  "tagline": "Caf\u00e9 notes"\n}\n')
+    open(os.path.join(site, "apps", "sample", "changelog.md"), "w").write("# Changelog\n\n## 1.0.0 — 2026-01-01\n- First\n")
     for c in ("git config user.email test@example.com", "git config user.name Test", "git checkout -q -b main",
               "touch index.html", "git add -A", "git commit -q -m Site", "git push -q -u origin main"):
         sh(c, cwd=site)
@@ -398,6 +403,48 @@ if "site" in opts.only:
     ok("<sparkle:version>" in fetch("site/updates/sample/appcast.xml"), "site serves the appcast")
     ok(fetch("site/download/sample/LiftoffSample-1.1.1.dmg") != "", "site serves the disk image")
     ok("Release LiftoffSample 1.1.1" in sh("git log -1 --format=%s", cwd=site).stdout, "site commit made")
+    ok(json.loads(fetch("site/apps/sample/app.json") or "{}").get("version") == "1.0.0", "no page files set: page untouched")
+    # The app's page: Settings › Website page finds the files, then the next release keeps them current.
+    open(os.path.join(HOME, "current"), "w").write("edit:" + pid)
+    out = engine("init")
+    out = press(out, "Start from the Top")
+    out = press(out, "Next", [APP])
+    for _ in range(12):
+        if title(out) == "Your app's page":
+            break
+        out = press(out, "Next")
+    ok(title(out) == "Your app's page", "Settings has a Website page step for a website host (%s)" % title(out))
+    out = press(out, "Next", ["apps/sample/nope.json", ""])
+    ok(title(out) == "Your app's page" and "no file" in note(out), "a missing details file is caught (%s)" % note(out))
+    out = press(out, "Next", ["apps/sample/app.json", "apps/sample/changelog.md"])
+    for _ in range(12):
+        if title(out) == "Review":
+            break
+        out = press(out, "Next")
+    out = press(out, "Save")
+    ok(product(pid)["host"]["git_site"]["page_file"] == "apps/sample/app.json", "page files saved")
+    open(os.path.join(HOME, "current"), "w").write(pid)
+    out = engine("check", "force")
+    out = through_checks(pid, out)
+    out = release(pid, "Fix or polish", "- Page follows the release", "1.1.2")
+    out = publish(pid, out)
+    page_text = fetch("site/apps/sample/app.json")
+    page = json.loads(page_text or "{}")
+    ok(page.get("version") == "1.1.2" and page.get("download") == "https://sample.test/site/download/sample/LiftoffSample-1.1.2.dmg"
+       and page.get("updated") == __import__("datetime").date.today().isoformat(), "page details follow the release: %s" % page)
+    ok('"icon": { "light": "a.png", "dark": "b.png" }' in page_text and "Café notes" in page_text,
+       "the rest of the page keeps its formatting")
+    log_text = fetch("site/apps/sample/changelog.md")
+    ok(log_text.index("## 1.1.2") < log_text.index("## 1.0.0") and "- Page follows the release" in log_text,
+       "page changelog gets the entry at the top")
+    ok("apps/sample/app.json" in sh("git show --name-only --format= HEAD", cwd=site).stdout, "page is in the release commit")
+    from liftoff import hosts as H  # noqa: E402
+    H.make(product(pid)).pull_back(None, json.dumps({"version": "1.1.1", "build": "x", "date": "2026-02-02", "files": {
+        "a.dmg": {"kind": "dmg", "url": "https://sample.test/site/download/sample/LiftoffSample-1.1.1.dmg"}}}),
+        {"version": "1.1.2", "build": "y"}, lambda *a: None)
+    page = json.loads(fetch("site/apps/sample/app.json") or "{}")
+    ok(page.get("version") == "1.1.1" and page.get("download", "").endswith("1.1.1.dmg") and
+       "## 1.1.2" not in fetch("site/apps/sample/changelog.md"), "pull back puts the page back: %s" % page.get("version"))
 
 if "github" in opts.only:
     print("\n== GitHub Releases (fake gh), paid account signed by Liftoff if a Developer ID exists, 1.2.0", flush=True)

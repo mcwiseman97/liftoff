@@ -100,7 +100,7 @@ Every answer is a setting you can change later (the product window's Settings bu
 
 ### Hosting notes
 
-- **Your website (git).** The site's repo can be on any git host. Give the site's repo, the folder for updates (zip, appcast, notes), and its public address, plus optionally a separate folder for the disk image. If your site has a build step (Astro, Next, Hugo, a `build.mjs`), it must copy those folders into the built site. The live check catches it when it doesn't.
+- **Your website (git).** The site's repo can be on any git host. Give the site's repo, the folder for updates (zip, appcast, notes), and its public address, plus optionally a separate folder for the disk image. If your site has a build step (Astro, Next, Hugo, a `build.mjs`), it must copy those folders into the built site. The live check catches it when it doesn't. If the site has a page for the app, the **Website page** step keeps it current: each release sets the version, date, and download link in its details file (JSON like `app.json`, or a page's YAML/TOML front matter; only fields already there change, so the rest keeps its formatting) and adds the release notes to the top of its changelog, in the same commit. Pulling a release back puts the page back too.
 - **GitHub Releases.** Each version becomes a release on the app's repo. The appcast is attached to every release, and the app reads `https://github.com/<owner>/<repo>/releases/latest/download/appcast.xml`. The appcast can also be a file in the repo served by GitHub Pages. In-app updates need a **public** repo. Liftoff creates each release as a draft, uploads everything, then publishes it, so "latest" never points at half a release.
 - **GitLab Releases.** The same on GitLab.com or your own GitLab (subgroups too), through `glab` signed in with `glab auth login`. The app reads `https://gitlab.com/<group>/<project>/-/releases/permalink/latest/downloads/appcast.xml`. GitLab has no draft releases, so `glab` uploads every file first and then makes the release with all of them at once; pulling a release back deletes it (its tag stays). Files go up as project uploads, which GitLab.com limits to 100 MB each. In-app updates need a **public** project.
 - **Codeberg, Forgejo, or Gitea Releases.** The same on Codeberg or your own Forgejo or Gitea server, through `tea` signed in with `tea login add`. The app reads `https://codeberg.org/<owner>/<repo>/releases/download/latest/appcast.xml`. Like GitHub, each release is made as a draft, filled, then published. In-app updates need a **public** repo.
@@ -168,6 +168,8 @@ Each product is `~/Library/Application Support/Liftoff/products/<id>.json`. Sett
 | `updates.keep` | `10` | How many releases the appcast lists. |
 | `host.keep` | `3` | How many releases' files stay on a website or folder host. Git history keeps the rest. |
 | `host.git_site.message` | `Release {app} {version}` | The website commit message. |
+| `host.git_site.page_file` | (empty) | The app's page details in the site repo, like `apps/myapp/app.json`. Its `version`, `updated`/`date`, and `download` fields follow each release. |
+| `host.git_site.page_changelog` | (empty) | The page's changelog in the site repo, like `apps/myapp/changelog.md`. |
 | `host.github.title` | `{app} {version}` | GitHub release title. |
 | `host.s3.region` | — | Region passed to `aws`. |
 | `notes.heading` | `## {version} — {date}` | Changelog heading. New entries go below `<!-- new versions go below this line -->` if your changelog has that line. |

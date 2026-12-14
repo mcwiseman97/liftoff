@@ -1,7 +1,7 @@
 """Turns a screen (a plain dict from flow.py or wizard.py) into one Alfred UI JSON action.
 
 The window (alfred/make_workflow.py) has fixed slots that screens fill or hide:
-  header hTitle hSub hUpdate · steps s0..s14 (icon, title, meta) · panel pIcon pTitle pBody
+  header hTitle hSub hUpdate · steps s0..s16 (icon, title, meta) · panel pIcon pTitle pBody
   choices c0..c5 (button + detail label + check icon) · fields (label + text field) · notes (editable text) ·
   log (read-only text) · progress · status · buttons bLeft, b1, b2, b3, bPrimary
 
@@ -10,7 +10,7 @@ Alfred keeps the space of hidden parts, so the content area is a stack of layers
 Buttons send both field sets; run.py takes whichever is filled (the hidden set is always empty).
 """
 
-N_STEPS, N_CHOICES, N_FIELDS = 15, 6, 5
+N_STEPS, N_CHOICES, N_FIELDS = 17, 6, 5
 FIELD_SETS = ("f", "g")
 BUTTONS = ["bLeft", "b1", "b2", "b3", "bPrimary"]
 

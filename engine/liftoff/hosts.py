@@ -13,7 +13,7 @@ import shutil
 import urllib.parse
 
 from .util import Fail, run, git, which, expand, short, read_text, write_text
-from . import products, net, sparkle as sp
+from . import products, net, sparkle as sp, sitepage
 
 
 def make(p):
@@ -234,11 +234,21 @@ class GitSite(Host):
         prune_local(self.p, self.updates_dir(), m)
         if self.downloads_dir() != self.updates_dir():
             prune_local(self.p, self.downloads_dir(), m)
+        if self.page_files():
+            phase("Updating the app's page", 0.3)
+            dl = m.get("dmg") or m.get("zip")
+            sitepage.update(self.p, self.repo, self.c, m["version"], m["build"], m.get("notes") or [],
+                            (m.get("urls") or {}).get(dl) or self.file_url(dl, m["version"], dmg=dl == m.get("dmg")) if dl else None)
         self._commit_push(products.fill_name(self.c.get("message") or "Release {app} {version}", self.p, m["version"],
                                              m["build"]), phase)
 
+    def page_files(self):
+        """The app's page files in the repo that Liftoff keeps current (relative paths)."""
+        return [f for f in ((self.c.get("page_file") or "").strip("/"), (self.c.get("page_changelog") or "").strip("/")) if f]
+
     def _commit_push(self, message, phase):
         dirs = sorted({os.path.relpath(self.updates_dir(), self.repo), os.path.relpath(self.downloads_dir(), self.repo)})
+        dirs += [f for f in self.page_files() if os.path.exists(os.path.join(self.repo, f))]
         git("add", "-A", "--", *dirs, cwd=self.repo)
         if git("diff", "--cached", "--quiet", cwd=self.repo).returncode != 0:
             r = git("commit", "-q", "-m", message, cwd=self.repo)
@@ -274,6 +284,8 @@ class GitSite(Host):
         if appcast_text is not None:
             write_text(os.path.join(self.updates_dir(), "appcast.xml"), appcast_text)
         write_text(os.path.join(self.updates_dir(), "latest.json"), latest_text)
+        if self.page_files():
+            sitepage.pull_back(self.p, self.repo, self.c, m["version"], json.loads(latest_text))
         self._commit_push("Pull back %s %s" % (self.p["app"], m["version"]), phase)
 
     def checks(self):
@@ -291,6 +303,26 @@ class GitSite(Host):
         url = self.c.get("updates_url", "")
         out.append(("Website address", url.startswith("https://"), "Updates are served from %s." % url if url else
                     "Settings › Hosting needs the public https address of the updates folder.", [("Settings", "settings")]))
+        page = (self.c.get("page_file") or "").strip("/")
+        if isrepo and page:
+            why = sitepage.problem(os.path.join(self.repo, page))
+            found = {} if why else sitepage.fields_in(os.path.join(self.repo, page))
+            out.append(("App's page", not why, why + " Fix it, or clear it in Settings › Website page." if why else
+                        "Each release sets %s in %s." % (", ".join(found[k] for k in ("version", "date", "download")
+                                                                  if k in found), page), [("Settings", "settings")]))
+        if isrepo and self.page_files():
+            dirty = [line[3:] for line in git("status", "--porcelain", "--", *self.page_files(), cwd=self.repo).stdout.splitlines()
+                     if line.strip()]
+            if dirty:
+                names = ", ".join(dirty)
+                out.append(("Page changes", False, "%s has changes that aren't committed. The release commit would "
+                            "include them and put them live. Commit or undo them in the website repo first." % names,
+                            [("Show Repo", "reveal:" + self.repo)]))
+        log = (self.c.get("page_changelog") or "").strip("/")
+        if isrepo and log:
+            ok = os.path.isdir(os.path.dirname(os.path.join(self.repo, log)))
+            out.append(("Page changelog", ok, "Each release's notes go at the top of %s." % log if ok else
+                        "There's no folder for %s in the website repo." % log, [("Settings", "settings")]))
         return out
 
 

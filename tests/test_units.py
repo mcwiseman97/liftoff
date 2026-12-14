@@ -13,7 +13,7 @@ os.environ["LIFTOFF_HOME"] = os.path.join(TMP, "home")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine"))
 
 from liftoff import products, versions, changelog, sparkle as sp, render, workflow, util, hosts, checks, icons, flow  # noqa: E402
-from liftoff import packaging  # noqa: E402
+from liftoff import packaging, sitepage, wizard  # noqa: E402
 
 
 def product(**over):
@@ -385,6 +385,79 @@ class DiskImageDesign(unittest.TestCase):
 
 def tearDownModule():
     shutil.rmtree(TMP, ignore_errors=True)
+
+
+class SitePage(unittest.TestCase):
+    def write(self, name, text):
+        d = tempfile.mkdtemp(dir=TMP)
+        path = os.path.join(d, name)
+        open(path, "w").write(text)
+        return path
+
+    def test_json_changes_in_place(self):
+        path = self.write("app.json", '{\n  "icon": { "light": "a.png" },\n  "version": "0.1.1",\n  "updated": "2026-12-11",\n'
+                                      '  "download": "https://x.test/A-0.1.1.dmg",\n  "summary": "Apple\u2019s Calendar"\n}\n')
+        self.assertEqual(sitepage.update_details(path, "0.1.4", "2026-12-13", "https://x.test/A-0.1.4.dmg"),
+                         ["download", "updated", "version"])
+        self.assertEqual(open(path).read(), '{\n  "icon": { "light": "a.png" },\n  "version": "0.1.4",\n  "updated": "2026-12-13",\n'
+                                            '  "download": "https://x.test/A-0.1.4.dmg",\n  "summary": "Apple\u2019s Calendar"\n}\n')
+
+    def test_only_fields_already_there(self):
+        path = self.write("app.json", '{"name": "A", "latestVersion": "1.0"}')
+        sitepage.update_details(path, "1.1", "2026-12-13", "https://x.test/A.dmg")
+        self.assertEqual(open(path).read(), '{"name": "A", "latestVersion": "1.1"}')
+
+    def test_nested_same_key_is_left_alone(self):
+        path = self.write("app.json", '{"old": {"version": "1.0"}, "version": "1.0"}')
+        sitepage.update_details(path, "2.0")
+        import json
+        self.assertEqual(json.load(open(path)), {"old": {"version": "1.0"}, "version": "2.0"})
+
+    def test_yaml_front_matter(self):
+        path = self.write("index.md", '---\ntitle: A\nversion: "1.0"\ndate: 2026-01-01  # shown on the page\n'
+                                      'download_url: https://x.test/a.dmg\n---\n\nversion: 1.0 in the body stays\n')
+        sitepage.update_details(path, "1.1", "2026-12-13", "https://x.test/b.dmg")
+        self.assertEqual(open(path).read(), '---\ntitle: A\nversion: "1.1"\ndate: 2026-12-13  # shown on the page\n'
+                                            'download_url: "https://x.test/b.dmg"\n---\n\nversion: 1.0 in the body stays\n')
+
+    def test_toml_front_matter(self):
+        path = self.write("index.md", '+++\ntitle = "A"\nversion = "1.0"\n+++\nBody\n')
+        sitepage.update_details(path, "1.1")
+        self.assertEqual(open(path).read(), '+++\ntitle = "A"\nversion = "1.1"\n+++\nBody\n')
+
+    def test_problems(self):
+        self.assertIn("no version field", sitepage.problem(self.write("app.json", '{"name": "A"}')))
+        self.assertIn("valid JSON", sitepage.problem(self.write("app.json", '{"name": ')))
+        self.assertIn("front matter", sitepage.problem(self.write("page.md", "# A\n")))
+        self.assertEqual(sitepage.problem(self.write("app.json", '{"version": "1"}')), "")
+
+    def test_changelog_entry_and_pull_back(self):
+        repo = tempfile.mkdtemp(dir=TMP)
+        os.makedirs(os.path.join(repo, "apps", "a"))
+        open(os.path.join(repo, "apps", "a", "app.json"), "w").write('{"version": "1.0", "download": "old"}')
+        open(os.path.join(repo, "apps", "a", "changelog.md"), "w").write("# Changelog\n\n## 1.0 — 2026-01-01\n- First\n")
+        cfg = {"page_file": "apps/a/app.json", "page_changelog": "/apps/a/changelog.md"}
+        p = product()
+        self.assertEqual(sitepage.update(p, repo, cfg, "1.1", "2", ["New thing"], "https://x.test/A-1.1.dmg"),
+                         ["apps/a/app.json", "apps/a/changelog.md"])
+        log = open(os.path.join(repo, "apps", "a", "changelog.md")).read()
+        self.assertTrue(log.startswith("# Changelog\n\n## 1.1 — ") and "- New thing\n\n## 1.0" in log)
+        self.assertEqual(sitepage.update(p, repo, cfg, "1.1", "2", ["New thing"], "https://x.test/A-1.1.dmg"), [])
+        sitepage.pull_back(p, repo, cfg, "1.1", {"version": "1.0", "files": {"A-1.0.zip": {"kind": "zip", "url": "z"},
+                                                                            "A-1.0.dmg": {"kind": "dmg", "url": "d"}}})
+        self.assertEqual(open(os.path.join(repo, "apps", "a", "app.json")).read(), '{"version": "1.0", "download": "d"}')
+        self.assertNotIn("## 1.1", open(os.path.join(repo, "apps", "a", "changelog.md")).read())
+
+    def test_guess_near_the_updates_folder(self):
+        repo = tempfile.mkdtemp(dir=TMP)
+        os.makedirs(os.path.join(repo, "apps", "a", "updates"))
+        open(os.path.join(repo, "apps", "a", "app.json"), "w").write('{"version": "1.0"}')
+        open(os.path.join(repo, "apps", "a", "changelog.md"), "w").write("# Changelog\n")
+        self.assertEqual(sitepage.guess(repo, "apps/a/updates"), ("apps/a/app.json", "apps/a/changelog.md"))
+        self.assertEqual(sitepage.guess(repo, "updates/a"), ("", ""))
+
+    def test_every_setup_step_fits_the_window(self):
+        self.assertLessEqual(len(wizard.STEPS), render.N_STEPS)
 
 
 if __name__ == "__main__":

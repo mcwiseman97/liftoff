@@ -10,13 +10,13 @@ import re
 import shutil
 
 from .util import Fail, STATE_DIR, load, save, expand, short, log, TEST, run, which
-from . import products, xcode, workflow, hosts, selfupdate, render
+from . import products, xcode, workflow, hosts, selfupdate, render, sitepage
 
 DRAFT = os.path.join(STATE_DIR, "_wizard.json")
 
 STEPS = [("project", "Project"), ("name", "Name and keywords"), ("account", "Apple account"), ("signing", "Signing"),
          ("updates", "Updates"), ("key", "Update key"), ("host", "Hosting"), ("host2", "Hosting details"),
-         ("packages", "Disk image"), ("dmg_design", "Disk image design"), ("versions", "Version numbers"), ("builds", "Build numbers"),
+         ("site_page", "Website page"), ("packages", "Disk image"), ("dmg_design", "Disk image design"), ("versions", "Version numbers"), ("builds", "Build numbers"),
          ("notes", "Release notes"), ("git", "After release"), ("extras", "Extras"), ("review", "Review")]
 
 
@@ -30,6 +30,8 @@ def applies(step, d):
         return p["host"]["kind"] != "none"
     if step == "dmg_design":
         return p["packages"]["dmg"] == "styled"
+    if step == "site_page":
+        return p["host"]["kind"] == "git-site"
     return True
 
 
@@ -57,7 +59,8 @@ def start_new(token):
 
 
 def start_edit(p):
-    d = {"mode": "edit", "token": "edit:" + p["id"], "step": "review", "p": copy.deepcopy(p), "detected": {}}
+    d = {"mode": "edit", "token": "edit:" + p["id"], "step": "review", "p": copy.deepcopy(p), "detected": {},
+         "base": copy.deepcopy(p)}
     put(d)
     products.set_current("edit:" + p["id"])
     return show(d)
@@ -65,6 +68,16 @@ def start_edit(p):
 
 def ctx_of(d):
     return d.get("token", "new")
+
+
+def resumable(d, ctx):
+    """The draft belongs to this window, and for Settings, the product hasn't changed on disk since it began
+    (Edit Settings File, an update's migration), so Save never undoes those changes."""
+    if not d or ctx_of(d) != ctx:
+        return False
+    if ctx.startswith("edit:"):
+        return d.get("base") == products.get(ctx[5:])
+    return True
 
 
 # ------------------------------------------------------------------ screens
@@ -148,6 +161,9 @@ def summary(d, step):
                 "none": "Build only"}.get(p["host"]["kind"], "")
     if step == "host2":
         return hosts.make(p).describe()
+    if step == "site_page":
+        files = [os.path.basename(f) for f in hosts.make(p).page_files()]
+        return " and ".join(files) if files else "Not updated"
     if step == "packages":
         return {"default": "Standard design", "styled": "Your own design", "plain": "Plain disk image",
                 "none": "Zip only"}.get(p["packages"]["dmg"], "")
@@ -403,6 +419,23 @@ def screen_host2(d):
                 buttons=nav(d))
 
 
+def screen_site_page(d):
+    p = d["p"]
+    g = p["host"]["git_site"]
+    if d["mode"] == "new" and not d.get("site_page_seen"):
+        d["site_page_seen"] = True
+        if not g["page_file"] and not g["page_changelog"]:
+            g["page_file"], g["page_changelog"] = sitepage.guess(expand(g["repo"]), g["updates_dir"])
+    return base(d, icon="doc.richtext", title="Your app's page",
+                body="If the website has a page for %s, each release can keep it current: the version, date, and "
+                     "download link in its details file (JSON, or a page's front matter), and the new notes at the top "
+                     "of its changelog, in the same commit as the release. Paths are in the site repo; leave a field "
+                     "empty to skip it." % (p["app"] or "the app"),
+                fields=[{"label": "Details file", "value": g["page_file"], "placeholder": "apps/myapp/app.json"},
+                        {"label": "Changelog", "value": g["page_changelog"], "placeholder": "apps/myapp/changelog.md"}],
+                buttons=nav(d))
+
+
 def screen_packages(d):
     pk = d["p"]["packages"]
     lead = ("Sparkle updates use a zip; the disk image is for people downloading the app." if products.sparkle(d["p"])
@@ -539,7 +572,7 @@ def screen_review(d):
 
 def act(ctx, slot, fields, notes_text):
     d = draft()
-    if not d or ctx_of(d) != ctx:
+    if not resumable(d, ctx):
         if ctx.startswith("edit:"):
             p = products.get(ctx[5:])
             if p:
@@ -852,6 +885,18 @@ def apply_fields(d, fields, strict=True):
         if strict and p["updates"]["key"] == "file" and not path:
             raise Fail("Key file", "Type the path of the key file (it doesn't need to exist yet).")
         return
+    if step == "site_page":
+        g = p["host"]["git_site"]
+        g["page_file"], g["page_changelog"] = _f(fields, 0).strip("/"), _f(fields, 1).strip("/")
+        if strict:
+            repo = expand(g["repo"])
+            if g["page_file"]:
+                why = sitepage.problem(os.path.join(repo, g["page_file"]))
+                if why:
+                    raise Fail("Details file", why)
+            if g["page_changelog"] and not os.path.isdir(os.path.dirname(os.path.join(repo, g["page_changelog"]))):
+                raise Fail("Changelog", "There's no folder for %s in the website repo." % g["page_changelog"])
+        return
     if step == "host2":
         k = p["host"]["kind"]
         if k == "git-site":
@@ -1060,7 +1105,7 @@ def save_product(d):
     xcode.forget(saved)
     wd = workflow.sync_keywords()
     log(saved["id"], "%s product %s" % ("created" if d["mode"] == "new" else "saved", saved["name"]))
-    d["mode"], d["p"] = "edit", saved
+    d["mode"], d["p"], d["base"] = "edit", saved, copy.deepcopy(saved)
     d["token"] = "edit:" + saved["id"]
     put(d)
     products.set_current(saved["id"])

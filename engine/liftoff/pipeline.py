@@ -363,6 +363,9 @@ def job_pullback(p, j, phase):
         latest.update(app=p["app"], files={n: {"kind": i["kind"], "url": prev[-1]["urls"].get(n), "size": prev[-1]["sizes"].get(n)}
                                             for n, i in prev[-1].get("files", {}).items() if i["kind"] in ("zip", "dmg")},
                       notes=prev[-1].get("notes", []), tool="Liftoff")
+        when = prev[-1].get("published_at") or prev[-1].get("live_at")
+        if when:
+            latest["date"] = datetime.date.fromtimestamp(when).isoformat()
     else:
         v, b = sp.latest(appcast) if appcast else ("", "")
         latest = {"app": p["app"], "version": v, "build": b, "files": {}, "tool": "Liftoff"}
