@@ -7,6 +7,7 @@ apply() that reads the typed fields; choices are clicked (c0..c7) and saved stra
 import copy
 import os
 import re
+import shutil
 
 from .util import Fail, STATE_DIR, load, save, expand, short, log, TEST, run, which
 from . import products, xcode, workflow, hosts, selfupdate, render
@@ -15,7 +16,7 @@ DRAFT = os.path.join(STATE_DIR, "_wizard.json")
 
 STEPS = [("project", "Project"), ("name", "Name and keywords"), ("account", "Apple account"), ("signing", "Signing"),
          ("updates", "Updates"), ("key", "Update key"), ("host", "Hosting"), ("host2", "Hosting details"),
-         ("packages", "Disk image"), ("versions", "Version numbers"), ("builds", "Build numbers"),
+         ("packages", "Disk image"), ("dmg_design", "Disk image design"), ("versions", "Version numbers"), ("builds", "Build numbers"),
          ("notes", "Release notes"), ("git", "After release"), ("extras", "Extras"), ("review", "Review")]
 
 
@@ -27,6 +28,8 @@ def applies(step, d):
         return bool(p["updates"]["sparkle"])
     if step == "host2":
         return p["host"]["kind"] != "none"
+    if step == "dmg_design":
+        return p["packages"]["dmg"] == "styled"
     return True
 
 
@@ -146,7 +149,14 @@ def summary(d, step):
     if step == "host2":
         return hosts.make(p).describe()
     if step == "packages":
-        return {"styled": "Styled disk image", "plain": "Plain disk image", "none": "Zip only"}[p["packages"]["dmg"]]
+        return {"default": "Standard design", "styled": "Your own design", "plain": "Plain disk image",
+                "none": "Zip only"}.get(p["packages"]["dmg"], "")
+    if step == "dmg_design":
+        pk = p["packages"]
+        if pk["dmg_background"]:
+            return "Picture: " + os.path.basename(pk["dmg_background"])
+        return "%s, %s" % ({"none": "Plain", "ruled": "Ruled page", "dots": "Dots", "grid": "Grid"}.get(pk["dmg_pattern"], "Plain"),
+                           " to ".join(pk["dmg_colors"]))
     if step == "versions":
         return {"semver": "Semantic (1.2.3)", "calendar": "Calendar (2026.12.1)",
                 "manual": "You type it"}[p["version"]["style"]]
@@ -398,19 +408,41 @@ def screen_packages(d):
     lead = ("Sparkle updates use a zip; the disk image is for people downloading the app." if products.sparkle(d["p"])
             else "People download the disk image (or the zip, if you choose none).")
     return base(d, icon="shippingbox.fill", title="Disk image",
-                body=lead + " Colors are the background's top and bottom; a picture of your own (640×420, with a @2x "
-                     "file beside it) replaces them.",
-                choices=[choice("Styled disk image", "Your colors or picture, with the app and an Applications shortcut "
-                                "laid out (Finder does the layout, so macOS asks once).", "styled", pk["dmg"]),
+                body=lead + " A designed window shows the app and an Applications shortcut to drag it onto; Finder "
+                     "lays it out, so macOS asks once to let Alfred control Finder.",
+                choices=[choice("Standard design", "A light window with %s's name, an arrow, and \"Drag to "
+                                "Applications\". Nothing to set up." % (d["p"]["app"] or "the app"), "default", pk["dmg"]),
+                         choice("Customize it", "Your own colors, pattern, title, and tagline, or your own picture, "
+                                "with a preview. Next screen.", "styled", pk["dmg"]),
                          choice("Plain disk image", "The app and an Applications shortcut, no layout or permission needed.",
                                 "plain", pk["dmg"]),
                          choice("No disk image", "Only the zip.", "none", pk["dmg"])],
                 fields=[{"label": "File name", "value": pk["file_name"], "placeholder": "{app}-{version}"},
-                        {"label": "Colors", "value": ", ".join(pk["dmg_colors"]), "placeholder": "#1E2B4A, #3E5F9C"},
-                        {"label": "Text color", "value": pk["dmg_text_color"], "placeholder": "#FFFFFF"},
-                        {"label": "Own picture", "value": pk["dmg_background"], "placeholder": "(optional) ~/Pictures/dmg.png"},
                         {"label": "Volume name", "value": pk["dmg_volume"], "placeholder": "{app}"}],
                 buttons=nav(d))
+
+
+def screen_dmg_design(d):
+    pk = d["p"]["packages"]
+    b = nav(d)
+    b["b2"] = ("Preview", "dmg_preview")
+    return base(d, icon="paintpalette.fill", title="Disk image design",
+                body="The window people see when they open the disk image. Colors are hex values: the background runs "
+                     "from its first color at the top to its second at the bottom; Text colors are the tagline and hint, "
+                     "then (optionally) the title and arrow. Finder writes the icons' names in "
+                     "black, so on dark colors a light card goes behind each icon. A picture of your own (640×420 PNG, "
+                     "with a @2x file beside it) replaces everything else. Click Preview to see it with your app's icon.",
+                choices=[choice("Plain", "Just the colors.", "none", pk["dmg_pattern"]),
+                         choice("Ruled page", "Faint lines and a margin, like a notebook.", "ruled", pk["dmg_pattern"]),
+                         choice("Dots", "A fine dot grid.", "dots", pk["dmg_pattern"]),
+                         choice("Grid", "Faint squares, like graph paper.", "grid", pk["dmg_pattern"])],
+                fields=[{"label": "Title", "value": pk["dmg_title"], "placeholder": "{app} (empty for none)"},
+                        {"label": "Tagline", "value": pk["dmg_tagline"], "placeholder": "(optional) a short line under the title"},
+                        {"label": "Background", "value": ", ".join(pk["dmg_colors"]), "placeholder": "top, bottom: #F8F9FC, #E7ECF5"},
+                        {"label": "Text colors", "value": ", ".join(c for c in (pk["dmg_text_color"], pk["dmg_accent"]) if c),
+                         "placeholder": "text, then title and arrow: #4A5263, #1F2A44"},
+                        {"label": "Own picture", "value": pk["dmg_background"], "placeholder": "(optional) ~/Pictures/dmg.png"}],
+                buttons=b)
 
 
 def screen_versions(d):
@@ -528,6 +560,18 @@ def act(ctx, slot, fields, notes_text):
                                               "colour": "systemGreenColor"}}}}
     if action == "update_self":
         return selfupdate.install()
+    if action == "dmg_preview":
+        try:
+            apply_fields(d, fields)
+        except Fail as f:
+            return show(d, f.message)
+        put(d)
+        try:
+            shown = dmg_preview(d)
+        except Fail as f:
+            return show(d, "%s: %s" % (f.title, f.message))
+        run(["open", shown])
+        return show(d, "Preview opened. Change anything and click Preview again.", tone="green")
     if action == "choose_folder":
         r = run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Choose the folder with your app\'s Xcode project")'],
                 timeout=600)
@@ -589,6 +633,28 @@ def act(ctx, slot, fields, notes_text):
         products.set_current(p["id"])
         return flow.check(p, force=True)
     return show(d)
+
+
+def dmg_preview(d):
+    """Draws the disk image window with the app's icon and returns the picture's path (or the own picture's)."""
+    from . import packaging, icons
+    p = d["p"]
+    own = expand(p["packages"]["dmg_background"])
+    if own:
+        return own
+    folder = os.path.join(STATE_DIR, "_wizard-dmg")
+    shutil.rmtree(folder, ignore_errors=True)
+    icon = ""
+    try:
+        src = wizard_icon(d) or (icons.find_in_project(products.project_dir(p)) if p["project"].get("dir") else "")
+    except Exception:
+        src = ""
+    if src:
+        icon = src if src.endswith(".png") else os.path.join(folder, "icon.png")
+        if icon != src and not icons._to_png(src, icon):
+            icon = ""
+    packaging.draw_background(p, folder, preview_icon=icon)
+    return os.path.join(folder, "preview.png")
 
 
 def keep_fields(d, fields):
@@ -657,6 +723,8 @@ def pick(d, value):
         p["host"]["github"]["appcast"] = value
     elif step == "packages":
         p["packages"]["dmg"] = value
+    elif step == "dmg_design":
+        p["packages"]["dmg_pattern"] = value
     elif step == "versions":
         p["version"]["style"] = value
     elif step == "builds":
@@ -845,18 +913,28 @@ def apply_fields(d, fields, strict=True):
     if step == "packages":
         pk = p["packages"]
         pk["file_name"] = _f(fields, 0) or "{app}-{version}"
-        colors = [c.strip() for c in _f(fields, 1).split(",") if c.strip()]
-        if colors:
-            if strict and not all(re.fullmatch(r"#?[0-9A-Fa-f]{6}", c) for c in colors):
-                raise Fail("Colors", "Colors are hex values like #1E2B4A, separated by a comma.")
-            pk["dmg_colors"] = [c if c.startswith("#") else "#" + c for c in colors]
-        pk["dmg_text_color"] = _f(fields, 2) or "#FFFFFF"
-        pk["dmg_background"] = _f(fields, 3)
-        pk["dmg_volume"] = _f(fields, 4) or "{app}"
-        if strict and pk["dmg_background"] and not os.path.exists(expand(pk["dmg_background"])):
-            raise Fail("Picture", "The background picture isn't there. Fix the path or clear it to use colors.")
+        pk["dmg_volume"] = _f(fields, 1) or "{app}"
         if strict and "{version}" not in pk["file_name"]:
             raise Fail("File name", "The file name needs {version} in it, so each release's files are different.")
+        return
+    if step == "dmg_design":
+        pk = p["packages"]
+        pk["dmg_title"], pk["dmg_tagline"] = _f(fields, 0), _f(fields, 1)
+
+        def hexes(label, text, many=False):
+            vals = [c.strip() for c in text.split(",") if c.strip()] if many else ([text] if text else [])
+            if strict and not all(re.fullmatch(r"#?[0-9A-Fa-f]{6}", c) for c in vals):
+                raise Fail(label, "Colors are hex values like #1E2B4A%s." % (", separated by a comma" if many else ""))
+            return [c if c.startswith("#") else "#" + c for c in vals]
+        colors = hexes("Background", _f(fields, 2), many=True)
+        if colors:
+            pk["dmg_colors"] = colors[:2]
+        texts = hexes("Text colors", _f(fields, 3), many=True)
+        pk["dmg_text_color"] = texts[0] if texts else "#4A5263"
+        pk["dmg_accent"] = texts[1] if len(texts) > 1 else ""
+        pk["dmg_background"] = _f(fields, 4)
+        if strict and pk["dmg_background"] and not os.path.exists(expand(pk["dmg_background"])):
+            raise Fail("Picture", "The background picture isn't there. Fix the path or clear it to use the design.")
         return
     if step == "notes":
         n = p["notes"]

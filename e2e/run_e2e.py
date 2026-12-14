@@ -153,6 +153,10 @@ def title(out):
     return ids(out).get("pTitle", {}).get("text", "")
 
 
+def note(out):
+    return ids(out).get("status", {}).get("text", "")
+
+
 def body(out):
     return ids(out).get("pBody", {}).get("text", "")
 
@@ -300,8 +304,23 @@ out = pick(out, "A folder")
 out = press(out, "Next")
 out = press(out, "Next", [folder, "https://sample.test/folder"])
 ok(title(out) == "Disk image", "packages screen (%s)" % title(out))
+ok(choices(out).get("Standard design") is not None and "Customize it" in choices(out), "standard or custom disk image")
+out = pick(out, "Customize it")
+out = press(out, "Next")
+ok(title(out) == "Disk image design", "customize leads to the design screen (%s)" % title(out))
+out = pick(out, "Ruled page")
+out = press(out, "Next", ["{app}", "A sample tagline", "#FBF5EA, #F3E6CF", "#6B5B45, zz", ""])
+ok(title(out) == "Disk image design" and "hex" in note(out), "a bad color is caught (%s)" % note(out))
+design = ["{app}", "A sample tagline", "#FBF5EA, #F3E6CF", "#6B5B45, #1F5A43", ""]
+out = press(out, "Preview", design)
+opened = open(os.path.join(fakebin, "open.log")).read() if os.path.exists(os.path.join(fakebin, "open.log")) else ""
+ok("Preview opened" in note(out) and "_wizard-dmg/preview.png" in opened
+   and os.path.exists(opened.split()[-1]), "Preview draws the window and opens it (%s)" % note(out))
+out = press(out, "Back", design)
+ok(title(out) == "Disk image", "back to the disk image screen")
 out = pick(out, "Plain disk image")
 out = press(out, "Next")
+ok(title(out) == "Version numbers", "plain skips the design screen (%s)" % title(out))
 out = press(out, "Next")          # versions: semver
 out = press(out, "Next")          # builds: increment
 ok(title(out) == "Release notes", "notes settings screen")

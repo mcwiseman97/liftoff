@@ -57,10 +57,14 @@ DEFAULTS = {
     },
     "packages": {
         "file_name": "{app}-{version}",
-        "dmg": "styled",        # styled | plain | none
+        "dmg": "default",       # default: the standard design | styled: your own design | plain | none
         "dmg_volume": "{app}",
-        "dmg_colors": ["#1E2B4A", "#3E5F9C"],   # background gradient, top to bottom (styled)
-        "dmg_text_color": "#FFFFFF",
+        "dmg_colors": ["#F8F9FC", "#E7ECF5"],   # your own design: background gradient, top to bottom
+        "dmg_text_color": "#4A5263",            # the tagline and "Drag … to Applications"
+        "dmg_accent": "",                       # the title and the arrow (empty: the text color)
+        "dmg_title": "{app}",
+        "dmg_tagline": "",
+        "dmg_pattern": "none",                  # none | ruled | dots | grid
         "dmg_background": "",   # your own 640x420 picture (PNG; a file@2x.png beside it is used too)
     },
     "host": {
@@ -169,7 +173,23 @@ def get(pid):
         return None
     p = merged(DEFAULTS, raw)
     p["id"] = pid
+    _upgrade_dmg(raw.get("packages") or {}, p["packages"])
     return p
+
+
+OLD_DMG_COLORS = ["#1E2B4A", "#3E5F9C"]     # 1.1 and earlier: the gradient every styled disk image started with
+
+
+def _upgrade_dmg(raw, pk):
+    """Products saved before the standard design (no dmg_title yet): a styled disk image left in the starting colors
+    becomes the standard design; one with its own colors or picture stays your own design, without a title as before."""
+    if "dmg_title" in raw or raw.get("dmg") != "styled":
+        return
+    if not raw.get("dmg_background") and [c.upper() for c in raw.get("dmg_colors") or OLD_DMG_COLORS] == OLD_DMG_COLORS:
+        pk["dmg"] = "default"
+    else:
+        pk["dmg_title"] = ""
+        pk["dmg_text_color"] = raw.get("dmg_text_color") or "#FFFFFF"
 
 
 def put(p):

@@ -91,7 +91,7 @@ Every answer is a setting you can change later (the product window's Settings bu
 | Updates | In-app updates with Sparkle (notes in the update window, as a linked page, or none), or **downloads only**. |
 | Update key | Sparkle's private key in your **login Keychain** (any account name) or in a **file**, for example on an encrypted drive or shared with a team. |
 | Hosting | **Your website** (a git repo Liftoff commits to and pushes), **GitHub Releases**, **GitLab Releases**, **Codeberg, Forgejo, or Gitea Releases**, **S3 or Cloudflare R2**, **a folder** (a synced drive or mounted server), or **nowhere** (just build). |
-| Disk image | **Styled** (your colors or your own picture, with the app and an Applications shortcut laid out), **plain**, or **none**. Also the file name (`{app}-{version}`) and volume name. |
+| Disk image | **Standard design** (a light window with the app's name, an arrow, and "Drag … to Applications"), **Customize it** (the next screen: background colors, text colors, a title and tagline, a plain, ruled, dotted, or grid pattern, or your own picture, with **Preview** to see it with your app's icon), **plain**, or **none**. Also the file name (`{app}-{version}`) and volume name. Finder writes icon names in black, so dark designs put a light card behind each icon. |
 | Version numbers | Semantic (`1.4.2`), calendar (`2026.12.1`), or you type it. |
 | Build numbers | One more each release, today's date (`2026121101`), the git commit count, or you type it. Liftoff always checks the build goes up, because Sparkle compares build numbers. |
 | Release notes | Claude drafts them, they start from commit messages, or you write them. Also an optional changelog file, its heading format, and guidance for Claude's tone. |
@@ -126,7 +126,7 @@ Before every release (and right after you create a product), Liftoff checks:
   - It reminds you to keep a backup until you say you have one.
 - **Sandboxed apps.** Sparkle's `SUEnableInstallerLauncherService` and mach-lookup entitlements are in place.
 - **The host.** The website repo, the `gh`, `glab`, or `tea` sign-in and repo access, or the bucket can be reached.
-- **Git.** Your remote is set up, Claude Code is installed (if Claude drafts the notes), and Finder access is allowed (for styled disk images).
+- **Git.** Your remote is set up, Claude Code is installed (if Claude drafts the notes), and Finder access is allowed (for designed disk images).
 
 Commands that involve a password, key, or token are always shown for **you** to run. Liftoff never asks for, stores, or sends secrets.
 
@@ -170,7 +170,6 @@ Each product is `~/Library/Application Support/Liftoff/products/<id>.json`. Sett
 | `host.git_site.message` | `Release {app} {version}` | The website commit message. |
 | `host.github.title` | `{app} {version}` | GitHub release title. |
 | `host.s3.region` | — | Region passed to `aws`. |
-| `packages.dmg_text_color` | `#FFFFFF` | Arrow and text color on the styled background. |
 | `notes.heading` | `## {version} — {date}` | Changelog heading. New entries go below `<!-- new versions go below this line -->` if your changelog has that line. |
 | `git.remote` | `origin` | The remote to push to. |
 | `live_timeout` | `600` | Seconds to wait for the host to serve a release. |

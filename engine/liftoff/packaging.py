@@ -1,12 +1,15 @@
 """The zip for Sparkle and the disk image for downloads.
 
 Disk image styles:
-  styled  a background picture (gradient in your colors, or your own picture) with the app and an Applications
-          shortcut laid out by Finder (needs permission to control Finder, asked once)
+  default Liftoff's standard design: a light background with the app's name, an arrow, and "Drag … to Applications",
+          with the app and an Applications shortcut laid out by Finder (needs permission to control Finder, asked once)
+  styled  your own design: colors, pattern, title, tagline (drawn by dmg/background.swift), or your own picture,
+          laid out the same way
   plain   the app and an Applications shortcut, no Finder layout, no permission needed
   none    no disk image
 """
 
+import json
 import os
 import shutil
 import tempfile
@@ -28,9 +31,46 @@ def make_zip(app, out):
         raise Fail("Couldn't zip the app", r.stderr.strip()[-300:])
 
 
+LAID_OUT = ("default", "styled")
+STANDARD = {"top": "#F8F9FC", "bottom": "#E7ECF5", "text": "#4A5263", "accent": "#1F2A44", "pattern": "none",
+            "tagline": ""}
+PATTERNS = ["none", "ruled", "dots", "grid"]
+
+
+def background_spec(p):
+    """What dmg/background.swift draws for this product: the standard design, or the product's own."""
+    pk = p["packages"]
+    spec = dict(width=WINDOW[0], height=WINDOW[1], app=list(APP_POS), apps=list(APPS_POS), appName=p["app"],
+                hint="Drag %s to Applications" % p["app"])
+    if pk["dmg"] != "styled":
+        spec.update(STANDARD, title=p["app"])
+        return spec
+    colors = pk["dmg_colors"] or [STANDARD["top"], STANDARD["bottom"]]
+    text = pk["dmg_text_color"] or STANDARD["text"]
+    spec.update(top=colors[0], bottom=colors[-1], text=text, accent=pk.get("dmg_accent") or text,
+                title=products.fill_name(pk.get("dmg_title", "{app}"), p, ""), tagline=pk.get("dmg_tagline", ""),
+                pattern=pk.get("dmg_pattern") if pk.get("dmg_pattern") in PATTERNS else "none")
+    return spec
+
+
+def draw_background(p, folder, preview_icon=None):
+    """Draws background.png and background@2x.png (and preview.png, with the icons, when given the app's icon)."""
+    spec = background_spec(p)
+    if preview_icon is not None:          # "" draws a generic app icon
+        spec["previewIcon"] = preview_icon
+    os.makedirs(folder, exist_ok=True)
+    sf = os.path.join(folder, "spec.json")
+    with open(sf, "w") as f:
+        json.dump(spec, f)
+    r = run(["swift", os.path.join(ENGINE, "dmg", "background.swift"), folder, sf], timeout=300)
+    if r.returncode != 0:
+        raise Fail("Couldn't draw the disk image background", (r.stderr or r.stdout).strip()[-400:])
+    return [os.path.join(folder, "background.png"), os.path.join(folder, "background@2x.png")]
+
+
 def _background(p, work):
-    """A 1x+2x TIFF for the window, or None."""
-    custom = expand(p["packages"]["dmg_background"])
+    """A 1x+2x TIFF for the window."""
+    custom = expand(p["packages"]["dmg_background"]) if p["packages"]["dmg"] == "styled" else ""
     pngs = []
     if custom:
         if not os.path.exists(custom):
@@ -41,14 +81,7 @@ def _background(p, work):
         if two and os.path.exists(two):
             pngs.append(two)
     else:
-        colors = p["packages"]["dmg_colors"] or ["#1E2B4A", "#3E5F9C"]
-        args = ["swift", os.path.join(ENGINE, "dmg", "background.swift"), work, str(WINDOW[0]), str(WINDOW[1]),
-                colors[0], colors[-1], p["packages"]["dmg_text_color"] or "#FFFFFF",
-                "%d,%d,%d,%d" % (APP_POS + APPS_POS)]
-        r = run(args, timeout=300)
-        if r.returncode != 0:
-            raise Fail("Couldn't draw the disk image background", (r.stderr or r.stdout).strip()[-400:])
-        pngs = [os.path.join(work, "background.png"), os.path.join(work, "background@2x.png")]
+        pngs = draw_background(p, work)
     out = os.path.join(work, "background.tiff")
     if len(pngs) == 2:
         r = run(["tiffutil", "-cathidpicheck", pngs[0], pngs[1], "-out", out], timeout=60)
@@ -103,7 +136,7 @@ def make_dmg(p, app, out, version):
         if r.returncode != 0:
             raise Fail("Couldn't copy the app for the disk image", r.stderr.strip()[-300:])
         os.symlink("/Applications", os.path.join(stage, "Applications"))
-        if style == "styled":
+        if style in LAID_OUT:
             os.makedirs(os.path.join(stage, ".background"))
             shutil.copy(_background(p, work), os.path.join(stage, ".background", "background.tiff"))
         volume = products.fill_name(p["packages"]["dmg_volume"] or "{app}", p, version)[:27]
@@ -114,7 +147,7 @@ def make_dmg(p, app, out, version):
                  "-size", "%dm" % size, rw], timeout=900)
         if r.returncode != 0:
             raise Fail("Couldn't make the disk image", r.stderr.strip()[-300:])
-        if style == "styled":
+        if style in LAID_OUT:
             os.makedirs(mount)
             r = run(["hdiutil", "attach", "-quiet", "-readwrite", "-noverify", "-noautoopen", "-mountpoint", mount, rw], timeout=300)
             if r.returncode != 0:

@@ -253,7 +253,7 @@ def run_checks(p, stop_at_first=False):
                   "Notes are set to be drafted by Claude, but Claude Code isn't installed. Install it (claude.com/claude-code) "
                   "or choose commit messages or writing them yourself in Settings › Release Notes.",
                   [("Settings", "settings")], severity="warn"))
-    if p["packages"]["dmg"] == "styled":
+    if p["packages"]["dmg"] in ("default", "styled"):
         add(check("finder", "Finder access", flags(p).get("finder_ok", False),
                   "Finder lays out the disk image window, so macOS asks once to let Alfred control Finder. Click Allow "
                   "Finder Access and choose OK. (A plain disk image needs no permission: Settings › Packages.)",

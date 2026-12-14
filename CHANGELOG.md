@@ -2,6 +2,11 @@
 
 <!-- new versions go below this line -->
 
+## Unreleased
+- When you set up a product (npr), choose the standard disk image design or customize your own: background and text colors, a title and tagline, a ruled, dotted, or grid pattern, or your own picture, with Preview to see the window with your app's icon.
+- On dark disk image colors, each icon sits on a light card, so Finder's black icon names stay readable.
+- Products set up earlier: a disk image left in the starting dark blue moves to the standard design; one with your own colors or picture keeps them.
+
 ## 1.1.0 — 2026-12-12
 - Publish to GitLab Releases (GitLab.com or your own GitLab, with glab) and to Codeberg, Forgejo, or Gitea Releases (with tea), with or without Sparkle in-app updates.
 - While a build or publish runs, the window's header keeps showing the last release instead of "No release yet".

@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for macOS's open, for Liftoff's end-to-end tests: notes what would open instead of opening it.
+echo "$@" >> "$(dirname "$0")/open.log"

@@ -13,6 +13,7 @@ os.environ["LIFTOFF_HOME"] = os.path.join(TMP, "home")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine"))
 
 from liftoff import products, versions, changelog, sparkle as sp, render, workflow, util, hosts, checks, icons, flow  # noqa: E402
+from liftoff import packaging  # noqa: E402
 
 
 def product(**over):
@@ -354,6 +355,32 @@ class ForgeHosts(unittest.TestCase):
             steps = [k for k, _ in flow.steps_for(product(host={"kind": kind}))]
             self.assertNotIn("save", steps, kind)
         self.assertIn("save", [k for k, _ in flow.steps_for(product(host={"kind": "s3"}))])
+
+
+class DiskImageDesign(unittest.TestCase):
+    def test_standard_design_ignores_custom_fields(self):
+        spec = packaging.background_spec(product(packages={"dmg": "default", "dmg_colors": ["#000000", "#000000"],
+                                                           "dmg_tagline": "x", "dmg_pattern": "grid"}))
+        self.assertEqual((spec["top"], spec["title"], spec["tagline"], spec["pattern"]), ("#F8F9FC", "T", "", "none"))
+        self.assertEqual(spec["hint"], "Drag T to Applications")
+
+    def test_own_design(self):
+        spec = packaging.background_spec(product(packages={
+            "dmg": "styled", "dmg_colors": ["#111111", "#222222"], "dmg_text_color": "#FFFFFF", "dmg_accent": "",
+            "dmg_title": "{app} Pro", "dmg_tagline": "Hi", "dmg_pattern": "nope"}))
+        self.assertEqual((spec["top"], spec["bottom"], spec["accent"], spec["title"], spec["tagline"], spec["pattern"]),
+                         ("#111111", "#222222", "#FFFFFF", "T Pro", "Hi", "none"))
+
+    def test_older_products_move_over(self):
+        old = {"dmg": "styled", "dmg_colors": ["#1E2B4A", "#3E5F9C"], "dmg_text_color": "#FFFFFF", "dmg_background": ""}
+        for raw, want in [(old, ("default", "{app}")),
+                          (dict(old, dmg_colors=["#0E4F4C", "#1F8A84"]), ("styled", "")),
+                          (dict(old, dmg_background="~/bg.png"), ("styled", "")),
+                          (dict(old, dmg="plain"), ("plain", "{app}")),
+                          (dict(old, dmg_title="{app}"), ("styled", "{app}"))]:
+            pk = products.merged(products.DEFAULTS, {"packages": raw})["packages"]
+            products._upgrade_dmg(raw, pk)
+            self.assertEqual((pk["dmg"], pk["dmg_title"]), want, raw)
 
 
 def tearDownModule():
